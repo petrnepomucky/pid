@@ -1,0 +1,22 @@
+# PID mapa · stihnu to?
+
+Osobní webová aplikace nad otevřenými daty Pražské integrované dopravy – **https://pid.yey.cz**
+
+- **Linka a okolí** – podle polohy a čísla linky najde nejbližší zastávky s odjezdy a ukáže, jestli spoj pěšky stihnete.
+- **Navigace na zastávku** – odpočet do odjezdu, pěší trasa, otevření v Mapy.cz / Google Maps.
+- **Živá vozidla** – polohy vozů zadané linky na mapě.
+- **Spojení** – vyhledání nejrychlejšího spojení na cílovou adresu.
+
+Celá aplikace je jeden soubor `index.html` (Leaflet, bez sestavování).
+
+## Data a poděkování
+- Jízdní řády, odjezdy, polohy vozidel a vyhledávání spojení: [Transitous](https://transitous.org) (MOTIS API) – [zdroje dat](https://transitous.org/sources/), mezi nimi otevřená data [PID](https://pid.cz/o-systemu/opendata/).
+- Mapové podklady: © [OpenStreetMap](https://www.openstreetmap.org/copyright), © [CARTO](https://carto.com/attributions), volitelně © Seznam.cz (Mapy.cz).
+
+## Nastavení
+V horní části skriptu v `index.html` (`CONFIG`):
+- `MAPY_API_KEY` – volitelný klíč z developer.mapy.com (mapa a našeptávač adres Mapy.cz),
+- `CONTACT` – kontakt na provozovatele (vyžaduje Transitous).
+
+## Licence
+MIT
