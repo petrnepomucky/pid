@@ -11,7 +11,7 @@ Celá aplikace je jeden soubor `index.html` (Leaflet, bez sestavování).
 
 ## Data a poděkování
 - Jízdní řády, odjezdy, polohy vozidel a vyhledávání spojení: [Transitous](https://transitous.org) (MOTIS API) – [zdroje dat](https://transitous.org/sources/), mezi nimi otevřená data [PID](https://pid.cz/o-systemu/opendata/).
-- Mapové podklady: © [OpenStreetMap](https://www.openstreetmap.org/copyright), © [CARTO](https://carto.com/attributions), volitelně © Seznam.cz (Mapy.cz).
+- Mapové podklady: © [OpenStreetMap](https://www.openstreetmap.org/copyright), volitelně © Seznam.cz (Mapy.cz).
 
 ## Nastavení
 V horní části skriptu v `index.html` (`CONFIG`):

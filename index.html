@@ -289,12 +289,15 @@ if (CONFIG.MAPY_API_KEY){
   const Logo = L.Control.extend({options:{position:'bottomleft'}, onAdd(){ const d=L.DomUtil.create('div'); d.innerHTML='<a href="https://mapy.cz/" target="_blank"><img src="https://api.mapy.cz/img/api/logo.svg" alt="Mapy.cz" style="height:22px"></a>'; return d; }});
   new Logo().addTo(map);
 }
-layers.push({name:'Světlá', l:L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {maxZoom:20, subdomains:'abcd', attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/attributions">CARTO</a>'})});
-layers.push({name:'Tmavá', l:L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {maxZoom:20, subdomains:'abcd', attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/attributions">CARTO</a>'})});
-layers.push({name:'OSM', l:L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'})});
-let layerIdx = Math.min(store.get('layer', 0), layers.length-1);
+if (CONFIG.MAPY_API_KEY){
+  layers.push({name:'Mapy.cz turistická', l:L.tileLayer(`https://api.mapy.cz/v1/maptiles/outdoor/256/{z}/{x}/{y}?apikey=${CONFIG.MAPY_API_KEY}`, {minZoom:0,maxZoom:19,attribution:'<a href="https://api.mapy.cz/copyright" target="_blank">© Seznam.cz a.s. a další</a>'})});
+  layers.push({name:'Mapy.cz letecká', l:L.tileLayer(`https://api.mapy.cz/v1/maptiles/aerial/256/{z}/{x}/{y}?apikey=${CONFIG.MAPY_API_KEY}`, {minZoom:0,maxZoom:20,attribution:'<a href="https://api.mapy.cz/copyright" target="_blank">© Seznam.cz a.s. a další</a>'})});
+}
+layers.push({name:'OpenStreetMap', l:L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'})});
+layers.push({name:'OSM Humanitarian', l:L.tileLayer('https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png', {maxZoom:19, subdomains:'abc', attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, styl HOT / OSM France'})});
+let layerIdx = Math.max(0, layers.findIndex(x => x.name === store.get('layerName', '')));
 layers[layerIdx].l.addTo(map);
-$('#bLayer').onclick = () => { map.removeLayer(layers[layerIdx].l); layerIdx=(layerIdx+1)%layers.length; layers[layerIdx].l.addTo(map); store.set('layer', layerIdx); toast('Mapa: '+layers[layerIdx].name, 1200); };
+$('#bLayer').onclick = () => { map.removeLayer(layers[layerIdx].l); layerIdx=(layerIdx+1)%layers.length; layers[layerIdx].l.addTo(map); store.set('layerName', layers[layerIdx].name); toast('Mapa: '+layers[layerIdx].name, 1200); };
 
 const gResults = L.layerGroup().addTo(map);   // zastávky z hledání linky
 const gRoute   = L.layerGroup().addTo(map);   // vykreslené spojení / chůze
