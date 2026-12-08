@@ -76,6 +76,15 @@ header h1 b{color:var(--acc)}
 .spin{display:inline-block;width:16px;height:16px;border:2px solid var(--mut);border-top-color:var(--acc);border-radius:50%;animation:sp 0.8s linear infinite;vertical-align:-3px}
 @keyframes sp{to{transform:rotate(360deg)}}
 .ac{position:relative}
+.pickb{padding:10px 12px;font-size:18px;line-height:1}
+#pickBar{position:fixed;z-index:700;left:50%;transform:translateX(-50%);top:calc(14px + env(safe-area-inset-top));background:var(--acc);color:#111;font-weight:700;padding:10px 14px;border-radius:12px;box-shadow:0 4px 18px rgba(0,0,0,.4);display:none;align-items:center;gap:10px;white-space:nowrap}
+#pickBar button{border:0;background:#111;color:#fff;border-radius:8px;padding:6px 10px;font-weight:600;cursor:pointer}
+body.picking #map{cursor:crosshair}
+body.picking .toast{top:calc(72px + env(safe-area-inset-top))}
+body.picking #nav{display:none!important}
+.pin{width:30px;height:40px;position:relative}
+.pin::before{content:'';position:absolute;left:3px;top:0;width:24px;height:24px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--pc);border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.45)}
+.pin b{position:absolute;left:0;right:0;top:5px;text-align:center;color:#fff;font-size:12px;font-weight:800}
 .acl{position:absolute;left:0;right:0;top:100%;z-index:20;background:var(--card);border:1px solid var(--line);border-radius:10px;margin-top:4px;max-height:260px;overflow:auto;display:none}
 .acl div{padding:9px 12px;cursor:pointer;border-bottom:1px solid var(--line)}
 .acl div:last-child{border:0}
@@ -130,6 +139,7 @@ select.inp{padding:10px}
 
 <div id="nav"></div>
 <div class="toast" id="toast"></div>
+<div id="pickBar"><span id="pickTxt">Klepněte do mapy</span><button id="pickCancel">Zrušit</button></div>
 
 <div id="panel">
   <div id="handle"><i></i></div>
@@ -164,10 +174,10 @@ select.inp{padding:10px}
     <!-- ROUTE -->
     <div class="tab" id="t-route">
       <div class="lbl">Odkud</div>
-      <div class="ac"><input id="fromIn" class="inp" placeholder="Moje poloha" autocomplete="off"><div class="acl" id="fromL"></div></div>
+      <div class="row"><div class="ac" style="flex:1"><input id="fromIn" class="inp" placeholder="Moje poloha" autocomplete="off"><div class="acl" id="fromL"></div></div><button class="btn sec pickb" data-pick="from" title="Vybrat start v mapě">📍</button></div>
       <div class="row" style="justify-content:flex-end;margin:4px 0 -4px"><button class="btn sec sm" id="swap">⇅ prohodit</button></div>
       <div class="lbl">Kam</div>
-      <div class="ac"><input id="toIn" class="inp" placeholder="Cílová adresa, místo nebo zastávka" autocomplete="off"><div class="acl" id="toL"></div></div>
+      <div class="row"><div class="ac" style="flex:1"><input id="toIn" class="inp" placeholder="Cílová adresa, místo nebo zastávka" autocomplete="off"><div class="acl" id="toL"></div></div><button class="btn sec pickb" data-pick="to" title="Vybrat cíl v mapě">📍</button></div>
       <div class="row" style="margin-top:10px">
         <select id="when" class="inp" style="flex:1">
           <option value="now">Odjezd teď</option>
@@ -363,8 +373,7 @@ map.on('contextmenu', e => {
   p.getElement().querySelectorAll('button').forEach(b => b.onclick = () => {
     const a = b.dataset.a; map.closePopup();
     if (a==='me'){ setMe(ll.lat, ll.lng, 10, true); if ($('#lineIn').value || lastLine!==null) Line.search(); }
-    else { const pl = {name:`Bod v mapě (${ll.lat.toFixed(4)}, ${ll.lng.toFixed(4)})`, lat:ll.lat, lon:ll.lng};
-      Route.setPlace(a, pl); showTab('route'); if (a==='to') Route.search(); }
+    else { Pick.which = a; Pick.choose(ll); }
   });
 });
 
@@ -771,6 +780,7 @@ const Route = {
   from:null, to:null, res:null, sort:'fast', sel:null, cursor:null,
   setPlace(which, p){
     this[which] = p;
+    Pick.pin(which, p);
     $(which==='from' ? '#fromIn' : '#toIn').value = p ? p.name : '';
     if (which==='to' && p) store.set('lastTo', p);
   },
@@ -926,6 +936,60 @@ function autocomplete(inp, listEl, which){
     else if (e.key==='Escape') close();
   });
 }
+/* ---------- výběr místa prstem v mapě ---------- */
+async function reverseName(lat, lon){
+  if (CONFIG.MAPY_API_KEY){
+    try{
+      const u = new URL('https://api.mapy.cz/v1/rgeocode');
+      u.search = new URLSearchParams({lat, lon, lang:'cs', apikey:CONFIG.MAPY_API_KEY});
+      const r = await fetch(u); if (r.ok){ const j = await r.json(); const i = (j.items||[])[0];
+        if (i) return {name:i.name, sub:i.location}; }
+    } catch(e){}
+  }
+  try{
+    const res = await api('/api/v1/reverse-geocode', {place:`${lat},${lon}`, language:'cs'});
+    const m = res.find(x => x.type==='ADDRESS') || res[0];
+    if (m){ const street = m.street ? `${m.street}${m.houseNumber?' '+m.houseNumber:''}` : '';
+      return {name: m.type==='ADDRESS' && street ? street : m.name, sub:(m.areas||[]).map(a=>a.name).filter(Boolean).slice(0,2).join(', ')}; }
+  } catch(e){}
+  return {name:`Bod v mapě (${lat.toFixed(4)}, ${lon.toFixed(4)})`, sub:''};
+}
+const Pick = {
+  which:null, pins:{},
+  start(which){
+    this.which = which;
+    document.body.classList.add('picking');
+    $('#pickTxt').textContent = which==='to' ? '🎯 Klepněte do mapy na cíl' : '🟢 Klepněte do mapy na start';
+    $('#pickBar').style.display = 'flex';
+    if (isMobile()) setPanel('min');
+  },
+  cancel(){ this.which = null; document.body.classList.remove('picking'); $('#pickBar').style.display = 'none'; },
+  async choose(ll){
+    const which = this.which; this.cancel();
+    if (isMobile()) setPanel('');
+    showTab('route');
+    const p = {name:'Hledám adresu…', lat:ll.lat, lon:ll.lng};
+    Route.setPlace(which, p);
+    const n = await reverseName(ll.lat, ll.lng);
+    if (Route[which] === p){ p.name = n.name + (n.sub ? ', ' + n.sub.split(',')[0] : ''); $(which==='from' ? '#fromIn' : '#toIn').value = p.name; if (which==='to') store.set('lastTo', p); }
+    if (Route.to && Route.fromPlace()) Route.search();
+  },
+  pin(which, p){
+    if (this.pins[which]){ map.removeLayer(this.pins[which]); delete this.pins[which]; }
+    if (!p) return;
+    const col = which==='to' ? '#ef4444' : '#22c55e';
+    const m = L.marker([p.lat, p.lon], {draggable:true, zIndexOffset:900, autoPan:true,
+      icon:L.divIcon({className:'', html:`<div class="pin" style="--pc:${col}"><b>${which==='to'?'C':'S'}</b></div>`, iconSize:[30,40], iconAnchor:[15,38]})})
+      .bindTooltip(which==='to' ? 'Cíl – přetažením změníte' : 'Start – přetažením změníte', {direction:'top', offset:[0,-34]})
+      .addTo(map);
+    m.on('dragend', () => { this.which = which; this.choose(m.getLatLng()); });
+    this.pins[which] = m;
+  }
+};
+document.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => Pick.start(b.dataset.pick));
+$('#pickCancel').onclick = () => { Pick.cancel(); if (isMobile()) setPanel(''); };
+map.on('click', e => { if (Pick.which) Pick.choose(e.latlng); });
+
 async function geocode(q, signal){
   const bias = me || CONFIG.PRAGUE;
   if (CONFIG.MAPY_API_KEY){
@@ -948,7 +1012,7 @@ async function geocode(q, signal){
 }
 autocomplete($('#fromIn'), $('#fromL'), 'from');
 autocomplete($('#toIn'), $('#toL'), 'to');
-const lastTo = store.get('lastTo', null); if (lastTo) { Route.to = lastTo; $('#toIn').value = lastTo.name; }
+const lastTo = store.get('lastTo', null); if (lastTo) Route.setPlace('to', lastTo);
 
 /* instalovatelná aplikace (PWA) */
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
