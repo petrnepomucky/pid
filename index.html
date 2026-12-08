@@ -190,8 +190,8 @@ select.inp{padding:10px}
 const CONFIG = {
   API: 'https://api.transitous.org',
   // Volitelné: klíč z https://developer.mapy.com (zdarma). S ním se použijí mapové podklady
-  // a našeptávač adres Mapy.cz. Bez klíče: mapa OpenStreetMap/CARTO + vyhledávání přes Transitous.
-  MAPY_API_KEY: '',
+  // a našeptávač adres Mapy.cz. Bez klíče: mapa OpenStreetMap + vyhledávání přes Transitous.
+  MAPY_API_KEY: 'jgWDYS8U7DDyA1du',
   CONTACT: 'pid.yey.cz',          // kontakt na provozovatele (vyžaduje Transitous)
   PRAGUE: [50.0803, 14.4300],
 };
@@ -297,6 +297,17 @@ layers.push({name:'OpenStreetMap', l:L.tileLayer('https://tile.openstreetmap.org
 layers.push({name:'OSM Humanitarian', l:L.tileLayer('https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png', {maxZoom:19, subdomains:'abc', attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, styl HOT / OSM France'})});
 let layerIdx = Math.max(0, layers.findIndex(x => x.name === store.get('layerName', '')));
 layers[layerIdx].l.addTo(map);
+// pojistka: když Mapy.cz klíč odmítnou, přepni na OpenStreetMap
+let mapyFail = 0, mapyOff = false;
+layers.forEach(x => x.l.on('tileerror', () => {
+  if (mapyOff || !/^Mapy/.test(x.name) || ++mapyFail < 4) return;
+  mapyOff = true;
+  const osm = layers.findIndex(y => y.name === 'OpenStreetMap');
+  if (layerIdx !== osm){ map.removeLayer(layers[layerIdx].l); layerIdx = osm; layers[osm].l.addTo(map); }
+  for (let i = layers.length-1; i >= 0; i--) if (/^Mapy/.test(layers[i].name)) layers.splice(i, 1);
+  layerIdx = layers.findIndex(y => y.name === 'OpenStreetMap');
+  toast('Mapy.cz nejsou dostupné – používám OpenStreetMap', 3000);
+}));
 $('#bLayer').onclick = () => { map.removeLayer(layers[layerIdx].l); layerIdx=(layerIdx+1)%layers.length; layers[layerIdx].l.addTo(map); store.set('layerName', layers[layerIdx].name); toast('Mapa: '+layers[layerIdx].name, 1200); };
 
 const gResults = L.layerGroup().addTo(map);   // zastávky z hledání linky
@@ -840,8 +851,12 @@ async function geocode(q, signal){
   if (CONFIG.MAPY_API_KEY){
     const u = new URL('https://api.mapy.cz/v1/suggest');
     u.search = new URLSearchParams({query:q, lang:'cs', limit:7, apikey:CONFIG.MAPY_API_KEY, preferNear:`${bias[1]},${bias[0]}`, preferNearPrecision:20000});
-    const r = await fetch(u, {signal}); const j = await r.json();
-    return (j.items||[]).map(i => ({name:i.name, sub:i.location || i.label, lat:i.position.lat, lon:i.position.lon, type:i.type}));
+    try{
+      const r = await fetch(u, {signal});
+      if (r.ok){ const j = await r.json();
+        const out = (j.items||[]).map(i => ({name:i.name, sub:i.location || i.label, lat:i.position.lat, lon:i.position.lon, type:i.type}));
+        if (out.length) return out; }
+    } catch(e){ if (e.name === 'AbortError') throw e; }
   }
   const res = await api('/api/v1/geocode', {text:q, language:'cs', place:`${bias[0]},${bias[1]}`, placeBias:3, numResults:7}, signal);
   return res.map(m => {
