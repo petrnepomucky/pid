@@ -4,10 +4,10 @@ Osobní webová aplikace nad otevřenými daty Pražské integrované dopravy �
 
 - **Linka a okolí** – podle polohy a čísla linky najde nejbližší zastávky s odjezdy a ukáže, jestli spoj pěšky stihnete.
 - **Navigace na zastávku** – odpočet do odjezdu, pěší trasa, otevření v Mapy.cz / Google Maps.
-- **Živá vozidla** – polohy vozů zadané linky na mapě.
+- **Živá vozidla** – všechny vozy v mapě (nebo jen zadaná linka) se šipkou směru; po kliknutí cílová stanice, zpoždění, další zastávky a trasa spoje.
 - **Spojení** – vyhledání nejrychlejšího spojení na cílovou adresu.
 
-Celá aplikace je jeden soubor `index.html` (Leaflet, bez sestavování).
+Celá aplikace je jeden soubor `index.html` (Leaflet, bez sestavování). Jde nainstalovat jako aplikace (PWA): na iPhonu Safari → Sdílet → Přidat na plochu, na Androidu Chrome → Instalovat aplikaci.
 
 ## Data a poděkování
 - Jízdní řády, odjezdy, polohy vozidel a vyhledávání spojení: [Transitous](https://transitous.org) (MOTIS API) – [zdroje dat](https://transitous.org/sources/), mezi nimi otevřená data [PID](https://pid.cz/o-systemu/opendata/).
