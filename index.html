@@ -244,6 +244,9 @@ const CONFIG = {
   MAPY_API_KEY: 'jgWDYS8U7DDyA1du83JvQm7pniAosCZY0gXspB7eU2k',
   CONTACT: 'pid.yey.cz',          // kontakt na provozovatele (vyžaduje Transitous)
   PRAGUE: [50.0803, 14.4300],
+  // push notifikace před výstupem (Supabase edge funkce pid-push)
+  PUSH_URL: 'https://fvrpuddkarujfttoaavb.supabase.co/functions/v1/pid-push',
+  PUSH_KEY: 'BILsCQ9ujJUe9x2Z03JmR4z4O2mBF6nPpGVMTNbelcS2hUte76m3RALVX1AcH2EyqSilaD1W26h7DGCP5EL5xQU',
 };
 /* ===================================================== */
 
@@ -629,7 +632,7 @@ const Nav = {
       }
     } catch(e){ /* zůstane přímá čára */ }
   },
-  stop(){ this.showRideTab(false); this.active = null; clearInterval(this.timer); clearInterval(this.rideTimer); gRoute.clearLayers(); $('#nav').style.display='none'; $('#nav').classList.remove('mini'); document.body.classList.remove('navon'); Veh.setFocus(null); if (isMobile()) setPanel(''); },
+  stop(){ this.pushCancel(); this.showRideTab(false); this.active = null; clearInterval(this.timer); clearInterval(this.rideTimer); gRoute.clearLayers(); $('#nav').style.display='none'; $('#nav').classList.remove('mini'); document.body.classList.remove('navon'); Veh.setFocus(null); if (isMobile()) setPanel(''); },
   here(){                              // při přestupu a nepřesném GPS počítej od výstupní zastávky
     const o = this.active;
     if (o?.from && (!me || meAcc > 100 || dist(me, [o.from.lat, o.from.lon]) > 400)) return o.fromLL || (o.fromLL = [o.from.lat, o.from.lon]);
@@ -639,7 +642,8 @@ const Nav = {
   async board(watch){
     const o = this.active; if (!o?.lineObj?.tripId) return;
     o.ride = {stops:null, alight:null, err:false, watch:!!watch, alightName:o.alightName};
-    if (!watch) this.unlockSound();
+    if (!watch){ this.unlockSound(); this.pushSetup(); }
+    o.ride.pid = Math.random().toString(36).slice(2, 12);
     // ze Spojení známe zastávku, kde vystoupit
     if (o.legs?.length) o.ride.alightName = o.legs[0].to?.name;
     gRoute.clearLayers(); this.line = null; this.follow = true; this.applyFocus();
@@ -757,7 +761,8 @@ const Nav = {
       if (wait > 0.5){ big = `${Math.round(wait)} min`; note = `do odjezdu ze zastávky ${esc(b0.name)} (${fmtT(tOf(b0))})`; }
       else if (a){
         const left = minsTo(tArr(a)), n = idx.filter(i => i <= R.alight).length;
-        if (!R.watch && R.alerted !== R.alight && left <= 1.5 && left > -1){ R.alerted = R.alight; this.alertAlight(a); }
+        if (!R.watch && R.alerted !== R.alight && left <= 1.5 && left > -1){ R.alerted = R.alight; this.alertAlight(a); if (document.visibilityState === 'visible') this.pushCancel(); }
+        if (!R.watch && left > 2) this.pushSchedule(a, tArr(a));
         if (left < -0.5){ big = nextLeg && !R.watch ? '🚶 Přestup' : '🏁 Cíl'; note = nextLeg && !R.watch ? 'pokyny k přestupu jsou dole v menu 👇' : `jste na zastávce ${esc(a.name)}`; }
         else { big = `${Math.max(0, Math.round(left))} min`; note = `${R.watch ? 'do příjezdu' : 'do výstupu'} · ${n} ${n===1?'zastávka':n<5?'zastávky':'zastávek'}${n<=1 && left < 3 ? ' · <span class="twarn">připravte se k výstupu!</span>' : ''}`; }
       } else { big = nx ? esc(nx.name) : 'Konečná'; note = nx ? `příští zastávka · ${fmtT(tOf(nx))}` : ''; }
@@ -779,6 +784,36 @@ const Nav = {
     // mapa: poloha vozu z živých dat, jinak odhad podle jízdního řádu (GPS v metru/vozidle je nepřesná)
     if (this.follow){ const pos = this.vehPos() || this.estPos(); if (pos && !map.getBounds().pad(-0.2).contains(pos)) map.panTo(pos); }
   },
+  /* ---- push notifikace: přijdou i při zamčeném telefonu ---- */
+  async pushSetup(){
+    try{
+      if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)){
+        if (/iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone) toast('Upozornění při zamčeném telefonu: přidejte aplikaci na plochu (Sdílet → Přidat na plochu)', 5000);
+        return;
+      }
+      const perm = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
+      if (perm !== 'granted') return;
+      const reg = await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub){
+        const k = CONFIG.PUSH_KEY.replace(/-/g,'+').replace(/_/g,'/'), raw = atob(k + '='.repeat((4 - k.length % 4) % 4));
+        sub = await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:Uint8Array.from(raw, c => c.charCodeAt(0))});
+      }
+      this.sub = sub.toJSON();
+      this.render();
+    } catch(e){ console.warn('push', e); }
+  },
+  pushApi(body){ return fetch(CONFIG.PUSH_URL, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}).then(r => r.json()).catch(() => null); },
+  pushSchedule(a, arrIso){
+    const o = this.active, R = o?.ride; if (!R || !this.sub || !CONFIG.PUSH_URL) return;
+    const at = new Date(arrIso) - 90000;
+    if (R.pushAt && Math.abs(R.pushAt - at) < 20000 && R.pushStop === a.name) return;
+    R.pushAt = at; R.pushStop = a.name;
+    const name = o.lineObj.routeShortName || o.lineObj.displayName || '';
+    this.pushApi({action:'schedule', id:R.pid, sub:this.sub, at:new Date(at).toISOString(),
+      title:`🔔 Připravte se k výstupu – ${a.name}`, body:`Linka ${name} → ${R.head || o.headsign || ''} · výstup v ${fmtT(arrIso)}`});
+  },
+  pushCancel(){ const R = this.active?.ride; if (R?.pushAt){ R.pushAt = null; this.pushApi({action:'cancel', id:R.pid}); } },
   /* ---- upozornění před výstupem: vibrace + zvuk ---- */
   unlockSound(){                       // iPhone pustí zvuk jen po klepnutí – připravíme ho při „jedu“
     try{
