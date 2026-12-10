@@ -616,9 +616,9 @@ const Nav = {
     return me;
   },
   /* ---- režim „jedu tímto spojem“ ---- */
-  async board(){
+  async board(watch){
     const o = this.active; if (!o?.lineObj?.tripId) return;
-    o.ride = {stops:null, alight:null, err:false};
+    o.ride = {stops:null, alight:null, err:false, watch:!!watch, alightName:o.alightName};
     // ze Spojení známe zastávku, kde vystoupit
     if (o.legs?.length) o.ride.alightName = o.legs[0].to?.name;
     gRoute.clearLayers(); this.line = null; this.follow = true; this.applyFocus();
@@ -627,7 +627,7 @@ const Nav = {
     this.render();
     await this.loadTrip(true);
     clearInterval(this.rideTimer); this.rideTimer = setInterval(() => this.loadTrip(false), 30000);
-    toast('Šťastnou cestu! 🚋', 1800);
+    toast(watch ? 'Sledujete jízdu živě 👀' : 'Šťastnou cestu! 🚋', 1800);
   },
   async loadTrip(first){
     const o = this.active; if (!o?.ride) return;
@@ -656,6 +656,41 @@ const Nav = {
     } catch(e){ if (this.active === o) o.ride.err = true; }
     this.render();
   },
+  async shareRide(){
+    const o = this.active, R = o?.ride; if (!R) return;
+    const L0 = o.lineObj, name = L0.routeShortName || L0.displayName || '';
+    const q = new URLSearchParams({jizda:L0.tripId, l:name, m:L0.mode||'', h:R.head || o.headsign || '', b:o.stop.name,
+      bl:`${(+o.stop.lat).toFixed(5)},${(+o.stop.lon).toFixed(5)}`, bt:new Date(o.dep).toISOString().slice(0,16)+'Z'});
+    if (L0.routeColor) q.set('c', L0.routeColor);
+    if (L0.routeType != null) q.set('rt', L0.routeType);
+    const a = R.alight != null && R.stops ? R.stops[R.alight] : null;
+    if (a) q.set('a', a.name);
+    const url = `${location.origin}${location.pathname}?${String(q).replace(/%2C/g, ',')}`;
+    const kind = TYPES[vtype(L0)].label.toLowerCase();
+    const t = a ? (a.arrival || a.departure) : null;
+    const dl = a && (a.scheduledArrival || a.scheduledDeparture) ? Math.round((new Date(t) - new Date(a.scheduledArrival || a.scheduledDeparture))/60000) : null;
+    const text = `🚋 Jedu ${kind === 'metro' ? 'metrem' : kind} ${name} → ${R.head || o.headsign || ''}.` +
+      (a ? ` Na zastávce ${a.name} budu v ${fmtT(t)}${dl > 0 ? ` (zpoždění ${dl} min)` : ''}.` : '') + ' Sleduj mě živě:';
+    if (navigator.share){
+      try { await navigator.share({title:'Moje jízda MHD', text, url}); return; }
+      catch(e){ if (e.name === 'AbortError') return; }
+    }
+    try { await navigator.clipboard.writeText(text + ' ' + url); toast('Odkaz na jízdu zkopírován'); }
+    catch(e){ prompt('Zkopírujte odkaz na jízdu:', url); }
+  },
+  fromLink(){
+    const q = new URLSearchParams(location.search), trip = q.get('jizda');
+    if (!trip) return false;
+    history.replaceState(null, '', location.pathname);
+    const m = /^(-?[\d.]+),(-?[\d.]+)$/.exec(q.get('bl') || '');
+    if (!m) return false;
+    const lineObj = {tripId:trip, routeShortName:q.get('l') || '', mode:q.get('m') || '', routeColor:q.get('c') || undefined, routeType:q.get('rt') != null ? +q.get('rt') : undefined};
+    this.active = {stop:{name:q.get('b') || 'nástup', lat:+m[1], lon:+m[2]}, dep:q.get('bt') || new Date().toISOString(), lineObj, headsign:q.get('h') || '', alightName:q.get('a') || null};
+    this.follow = true;
+    clearInterval(this.timer); this.timer = setInterval(() => this.tick(), 1000);
+    this.board(true);
+    return true;
+  },
   vehPos(){                            // poloha mého vozidla z živých dat (v metru GPS nefunguje)
     const s = Veh.current?.().get(this.active?.lineObj?.tripId); if (!s) return null;
     const now = Date.now(), frac = now < s.t0 ? 0 : (now - s.t0) / Math.max(1, s.t1 - s.t0);
@@ -678,7 +713,7 @@ const Nav = {
         const a = R.stops[R.alight], left = minsTo(tArr(a));
         const n = idx.filter(i => i <= R.alight).length;
         main = left < -0.5 ? (nextLeg ? `<div style="font-size:20px;font-weight:700">Vystupte – ${esc(a.name)}</div><div class="sm mut">teď přestup, viz níže 👇</div>` : `<div class="big">🏁</div><div class="sm mut">Jste v cíli – ${esc(a.name)}</div>`)
-          : `<div class="big">${Math.max(0, Math.round(left))} min</div><div class="sm mut">do výstupu <b>${esc(a.name)}</b> (${fmtT(tArr(a))}) · ${n} ${n===1?'zastávka':n<5?'zastávky':'zastávek'}${n<=1 && left < 3 ? ' · <span class="twarn">připravte se k výstupu!</span>' : ''}</div>`;
+          : `<div class="big">${Math.max(0, Math.round(left))} min</div><div class="sm mut">${R.watch ? 'do příjezdu – zastávka' : 'do výstupu'} <b>${esc(a.name)}</b> (${fmtT(tArr(a))}) · ${n} ${n===1?'zastávka':n<5?'zastávky':'zastávek'}${n<=1 && left < 3 ? ' · <span class="twarn">připravte se k výstupu!</span>' : ''}</div>`;
       } else main = nx ? `<div style="font-size:20px;font-weight:700">${esc(nx.name)}</div><div class="sm mut">příští zastávka · ${fmtT(tOf(nx))} (za ${Math.max(0, Math.round(minsTo(tOf(nx))))} min)</div>` : '<div class="sm mut">Spoj je na konečné.</div>';
       const rows = idx.slice(0, 7).map(i => { const p = R.stops[i];
         return `<div class="dep" data-al="${i}" style="padding:5px 0;${i===R.alight?'font-weight:700':''}"><span style="width:22px">${i===R.alight?'🏁':'·'}</span><span style="flex:1">${esc(p.name)}</span><b>${fmtT(tOf(p))}</b></div>`; }).join('');
@@ -686,7 +721,7 @@ const Nav = {
       const pre = wait > 0.5 ? `<div class="sm" style="margin-top:6px">⏳ Odjezd ze zastávky ${esc(b0.name)} v ${fmtT(tOf(b0))} (za ${Math.round(wait)} min)</div>` : '';
       body = `${pre}<div style="margin-top:6px">${main}</div><div class="st">${delayTxt}</div>
         <div class="sm mut">${R.alight == null ? 'Klepněte na zastávku, kde vystoupíte:' : 'Další zastávky (klepnutím změníte výstup):'}</div>${rows}`;
-      if (nextLeg){
+      if (nextLeg && !R.watch){
         const done = R.alight != null && R.stops[R.alight] && minsTo(tArr(R.stops[R.alight])) < 1;
         body += `<div class="card" style="margin:8px 0 0;padding:8px 10px">
           <div class="sm mut">Pak přestup:</div>
@@ -696,14 +731,16 @@ const Nav = {
       }
     }
     $('#nav').innerHTML = `
-      <div class="row">${badge(o.lineObj)}<div style="flex:1;min-width:0"><b>Jedu → ${esc(R.head || o.headsign || '')}</b><br><span class="sm mut">nastoupil/a jsem: ${esc(o.stop.name)}</span></div></div>
+      <div class="row">${badge(o.lineObj)}<div style="flex:1;min-width:0"><b>${R.watch ? 'Sdílená jízda' : 'Jedu'} → ${esc(R.head || o.headsign || '')}</b><br><span class="sm mut">${R.watch ? 'nástup' : 'nastoupil/a jsem'}: ${esc(o.stop.name)}</span></div></div>
       ${body}
       <div class="acts">
         <button class="btn sec sm" id="navFollow">${this.follow ? '🔒 sleduji vůz' : '🔓 sledovat vůz'}</button>
+        ${R.watch ? '' : '<button class="btn sec sm" id="navShare">📤 Sdílet jízdu</button>'}
         <button class="btn sec sm" id="navEnd" style="margin-left:auto">✕ Ukončit</button>
       </div>`;
     $('#nav').style.display = 'block'; document.body.classList.add('navon');
     $('#navEnd').onclick = () => this.stop();
+    $('#navShare') && ($('#navShare').onclick = () => this.shareRide());
     $('#navFollow').onclick = () => { this.follow = !this.follow; this.applyFocus(); this.render(); };
     $('#nav').querySelectorAll('[data-al]').forEach(el => el.onclick = () => { R.alight = +el.dataset.al; this.render(); });
     $('#navNext') && ($('#navNext').onclick = () => {
@@ -1292,6 +1329,7 @@ autocomplete($('#fromIn'), $('#fromL'), 'from');
 autocomplete($('#toIn'), $('#toL'), 'to');
 const lastTo = store.get('lastTo', null); if (lastTo) Route.setPlace('to', lastTo);
 const sharedRoute = Route.fromLink();   // otevřený odkaz „Sdílet cestu“
+const sharedRide = Nav.fromLink();      // otevřený odkaz „Sdílet jízdu“
 
 /* instalovatelná aplikace (PWA) */
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
