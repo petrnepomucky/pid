@@ -171,6 +171,7 @@ body.focused #legend{display:none}
   <div class="tabs">
     <button data-t="line" class="on">🚏 Linka a okolí</button>
     <button data-t="route">🧭 Spojení</button>
+    <button data-t="ride" id="tabRide" style="display:none">🚋 Jízda</button>
   </div>
   <div class="body">
     <!-- LINE -->
@@ -196,6 +197,7 @@ body.focused #legend{display:none}
     </div>
 
     <!-- ROUTE -->
+    <div class="tab" id="t-ride"><div id="rideOut"></div></div>
     <div class="tab" id="t-route">
       <div class="lbl">Odkud</div>
       <div class="row"><div class="ac" style="flex:1"><input id="fromIn" class="inp" placeholder="Moje poloha" autocomplete="off"><div class="acl" id="fromL"></div></div><button class="btn sec pickb" data-pick="from" title="Vybrat start v mapě">📍</button></div>
@@ -611,7 +613,7 @@ const Nav = {
       }
     } catch(e){ /* zůstane přímá čára */ }
   },
-  stop(){ this.active = null; clearInterval(this.timer); clearInterval(this.rideTimer); gRoute.clearLayers(); $('#nav').style.display='none'; $('#nav').classList.remove('mini'); document.body.classList.remove('navon'); Veh.setFocus(null); if (isMobile()) setPanel(''); },
+  stop(){ this.showRideTab(false); this.active = null; clearInterval(this.timer); clearInterval(this.rideTimer); gRoute.clearLayers(); $('#nav').style.display='none'; $('#nav').classList.remove('mini'); document.body.classList.remove('navon'); Veh.setFocus(null); if (isMobile()) setPanel(''); },
   here(){                              // při přestupu a nepřesném GPS počítej od výstupní zastávky
     const o = this.active;
     if (o?.from && (!me || meAcc > 100 || dist(me, [o.from.lat, o.from.lon]) > 400)) return o.fromLL || (o.fromLL = [o.from.lat, o.from.lon]);
@@ -621,11 +623,12 @@ const Nav = {
   async board(watch){
     const o = this.active; if (!o?.lineObj?.tripId) return;
     o.ride = {stops:null, alight:null, err:false, watch:!!watch, alightName:o.alightName};
+    if (!watch) this.unlockSound();
     // ze Spojení známe zastávku, kde vystoupit
     if (o.legs?.length) o.ride.alightName = o.legs[0].to?.name;
     gRoute.clearLayers(); this.line = null; this.follow = true; this.applyFocus();
     map.setView([o.stop.lat, o.stop.lon], Math.max(map.getZoom(), 15));
-    if (isMobile()) setPanel('min');
+    if (isMobile()) setPanel('');          // menu dole ukáže zastávky a pokyny k přestupu
     this.render();
     await this.loadTrip(true);
     clearInterval(this.rideTimer); this.rideTimer = setInterval(() => this.loadTrip(false), 30000);
@@ -722,67 +725,145 @@ const Nav = {
     const tOf = p => p.departure || p.arrival, sch = p => p.scheduledDeparture || p.scheduledArrival;
     const tArr = p => p.arrival || p.departure;
     const nextLeg = o.legs && o.legs.length > 1 ? o.legs[1] : null;
-    let body;
-    if (!R.stops) body = R.err ? '<div class="sm mut" style="margin-top:6px">Zastávky spoje se nepodařilo načíst, zkouším znovu…</div>' : '<div class="sm mut" style="margin-top:6px"><span class="spin"></span> Načítám zastávky spoje…</div>';
+    const a = R.stops && R.alight != null ? R.stops[R.alight] : null;
+    // ---- horní okno: kam jede spoj, kde vystupuji, odpočet ----
+    let top;
+    const sub = a ? `výstup: <b>${esc(a.name)}</b> v ${fmtT(tArr(a))}` : R.stops ? '<span class="twarn">vyberte zastávku výstupu dole v menu</span>' : `${R.watch ? 'nástup' : 'nastoupil/a jsem'}: ${esc(o.stop.name)}`;
+    if (!R.stops) top = R.err ? '<div class="sm mut" style="margin-top:6px">Zastávky spoje se nepodařilo načíst, zkouším znovu…</div>' : '<div class="sm mut" style="margin-top:6px"><span class="spin"></span> Načítám zastávky spoje…</div>';
     else {
       const idx = R.stops.map((p, i) => i).filter(i => i > 0 && tOf(R.stops[i]) && new Date(tOf(R.stops[i])) >= now - 20000);
+      R.idx = idx;
       const nx = idx.length ? R.stops[idx[0]] : null;
       const dl = nx && sch(nx) ? Math.round((new Date(tOf(nx)) - new Date(sch(nx)))/60000) : null;
       const delayTxt = dl == null ? 'dle jízdního řádu' : dl > 0 ? `<span class="late">zpoždění ${dl} min</span>` : dl < 0 ? `náskok ${-dl} min` : '<span class="tok">jede včas</span>';
-      let main;
-      if (R.alight != null && R.stops[R.alight]){
-        const a = R.stops[R.alight], left = minsTo(tArr(a));
-        const n = idx.filter(i => i <= R.alight).length;
-        main = left < -0.5 ? (nextLeg ? `<div style="font-size:20px;font-weight:700">Vystupte – ${esc(a.name)}</div><div class="sm mut">teď přestup, viz níže 👇</div>` : `<div class="big">🏁</div><div class="sm mut">Jste v cíli – ${esc(a.name)}</div>`)
-          : `<div class="big">${Math.max(0, Math.round(left))} min</div><div class="sm mut">${R.watch ? 'do příjezdu – zastávka' : 'do výstupu'} <b>${esc(a.name)}</b> (${fmtT(tArr(a))}) · ${n} ${n===1?'zastávka':n<5?'zastávky':'zastávek'}${n<=1 && left < 3 ? ' · <span class="twarn">připravte se k výstupu!</span>' : ''}</div>`;
-      } else main = nx ? `<div style="font-size:20px;font-weight:700">${esc(nx.name)}</div><div class="sm mut">příští zastávka · ${fmtT(tOf(nx))} (za ${Math.max(0, Math.round(minsTo(tOf(nx))))} min)</div>` : '<div class="sm mut">Spoj je na konečné.</div>';
-      const rows = idx.slice(0, 7).map(i => { const p = R.stops[i];
-        return `<div class="dep" data-al="${i}" style="padding:5px 0;${i===R.alight?'font-weight:700':''}"><span style="width:22px">${i===R.alight?'🏁':'·'}</span><span style="flex:1">${esc(p.name)}</span><b>${fmtT(tOf(p))}</b></div>`; }).join('');
       const b0 = R.stops[0], wait = b0 && tOf(b0) ? minsTo(tOf(b0)) : -1;
-      const pre = wait > 0.5 ? `<div class="sm" style="margin-top:6px">⏳ Odjezd ze zastávky ${esc(b0.name)} v ${fmtT(tOf(b0))} (za ${Math.round(wait)} min)</div>` : '';
-      body = `${pre}<div style="margin-top:6px">${main}</div><div class="st">${delayTxt}</div>
-        <div class="sm mut">${R.alight == null ? 'Klepněte na zastávku, kde vystoupíte:' : 'Další zastávky (klepnutím změníte výstup):'}</div>${rows}`;
-      if (nextLeg && !R.watch){
-        const done = R.alight != null && R.stops[R.alight] && minsTo(tArr(R.stops[R.alight])) < 1;
-        body += `<div class="card" style="margin:8px 0 0;padding:8px 10px">
-          <div class="sm mut">Pak přestup:</div>
-          <div class="row" style="gap:6px;margin:2px 0">${badge(nextLeg)}<b>→ ${esc(nextLeg.headsign || nextLeg.to.name)}</b></div>
-          <div class="sm">${fmtT(nextLeg.startTime)} ze zastávky <b>${esc(nextLeg.from.name)}</b>${nextLeg.from.track?` (${esc(nextLeg.from.track)})`:''}</div>
-          ${R.tr ? (() => { const arr = R.alight != null && R.stops[R.alight] ? tArr(R.stops[R.alight]) : o.legs[0].endTime;
-              const rez = Math.floor((new Date(nextLeg.startTime) - new Date(arr)) / 60000 - R.tr.sec / 60 * (80 / Line.pace()));
-              return `<div class="sm" style="margin-top:4px">🚶 Po výstupu jděte <b>${R.tr.dir}</b> · ${Math.round(R.tr.d)} m (~${Math.max(1, Math.round(R.tr.sec/60))} min) · <span class="${rez >= 1 ? 'tok' : rez >= 0 ? 'twarn' : 'tbad'}">${rez >= 1 ? 'rezerva ' + rez + ' min' : rez >= 0 ? 'těsně – pospěšte si' : 'přestup asi nestihnete'}</span></div>
-                <button class="btn sec sm" id="navTrShow" style="margin-top:6px">👁 Ukázat přestup v mapě</button>`; })() : ''}
-          <button class="btn ${done?'':'sec'}" id="navNext" style="width:100%;margin-top:6px">🚶 Vystoupil jsem – na přestup</button></div>`;
-      }
+      let big, note;
+      if (wait > 0.5){ big = `${Math.round(wait)} min`; note = `do odjezdu ze zastávky ${esc(b0.name)} (${fmtT(tOf(b0))})`; }
+      else if (a){
+        const left = minsTo(tArr(a)), n = idx.filter(i => i <= R.alight).length;
+        if (!R.watch && R.alerted !== R.alight && left <= 1.5 && left > -1){ R.alerted = R.alight; this.alertAlight(a); }
+        if (left < -0.5){ big = nextLeg && !R.watch ? '🚶 Přestup' : '🏁 Cíl'; note = nextLeg && !R.watch ? 'pokyny k přestupu jsou dole v menu 👇' : `jste na zastávce ${esc(a.name)}`; }
+        else { big = `${Math.max(0, Math.round(left))} min`; note = `${R.watch ? 'do příjezdu' : 'do výstupu'} · ${n} ${n===1?'zastávka':n<5?'zastávky':'zastávek'}${n<=1 && left < 3 ? ' · <span class="twarn">připravte se k výstupu!</span>' : ''}`; }
+      } else { big = nx ? esc(nx.name) : 'Konečná'; note = nx ? `příští zastávka · ${fmtT(tOf(nx))}` : ''; }
+      top = `<div style="margin-top:6px"><div class="big">${big}</div><div class="sm mut">${note}</div></div><div class="st">${delayTxt}</div>`;
     }
     $('#nav').innerHTML = `
-      <div class="row">${badge(o.lineObj)}<div style="flex:1;min-width:0"><b>${R.watch ? 'Sdílená jízda' : 'Jedu'} → ${esc(R.head || o.headsign || '')}</b><br><span class="sm mut">${R.watch ? 'nástup' : 'nastoupil/a jsem'}: ${esc(o.stop.name)}</span></div></div>
-      ${body}
+      <div class="row">${badge(o.lineObj)}<div style="flex:1;min-width:0"><b>${R.watch ? 'Sdílená jízda ' : ''}→ ${esc(R.head || o.headsign || '')}</b><br><span class="sm mut">${sub}</span></div></div>
+      ${top}
       <div class="acts">
         <button class="btn sec sm" id="navFollow">${this.follow ? '🔒 sleduji vůz' : '🔓 sledovat vůz'}</button>
-        ${R.watch ? '' : '<button class="btn sec sm" id="navShare">📤 Sdílet jízdu</button>'}
+        ${R.watch ? '' : '<button class="btn sec sm" id="navShare">📤 Sdílet</button>'}
         <button class="btn sec sm" id="navEnd" style="margin-left:auto">✕ Ukončit</button>
       </div>`;
     $('#nav').style.display = 'block'; document.body.classList.add('navon');
     $('#navEnd').onclick = () => this.stop();
     $('#navShare') && ($('#navShare').onclick = () => this.shareRide());
     $('#navFollow').onclick = () => { this.follow = !this.follow; this.applyFocus(); this.render(); };
-    $('#nav').querySelectorAll('[data-al]').forEach(el => el.onclick = () => { R.alight = +el.dataset.al; this.render(); });
-    $('#navTrShow') && ($('#navTrShow').onclick = () => {
-      this.follow = false; this.render();
-      map.fitBounds(L.latLngBounds(R.tr.pts).pad(0.6), {maxZoom:18, paddingTopLeft: isMobile()?[0,innerHeight*0.45]:[430,0]});
-    });
-    $('#navNext') && ($('#navNext').onclick = () => {
-      const l = nextLeg; clearInterval(this.rideTimer);
-      const al = R.alight != null ? R.stops[R.alight] : o.legs[0].to;
-      const wl = (o.allLegs||[]).find(x => x.mode === 'WALK' && x.to?.name === l.from.name && new Date(x.startTime) >= new Date(o.legs[0].endTime) - 60000);
-      const walkPts = wl?.legGeometry?.points ? decodePoly(wl.legGeometry.points, wl.legGeometry.precision||6) : null;
-      this.start({stop:{name:l.from.name, lat:l.from.lat, lon:l.from.lon, track:l.from.track}, dep:l.startTime, lineObj:l, headsign:l.headsign,
-        legs:o.legs.slice(1), allLegs:o.allLegs, from:{name:al.name, lat:al.lat, lon:al.lon},
-        walkPts: walkPts && walkPts.length > 1 ? walkPts : null, walkSec: wl?.duration, walkDist: wl?.distance, walkAt: [al.lat, al.lon]});
-    });
+    this.renderGuide();
     // mapa: poloha vozu z živých dat, jinak odhad podle jízdního řádu (GPS v metru/vozidle je nepřesná)
     if (this.follow){ const pos = this.vehPos() || this.estPos(); if (pos && !map.getBounds().pad(-0.2).contains(pos)) map.panTo(pos); }
+  },
+  /* ---- upozornění před výstupem: vibrace + zvuk ---- */
+  unlockSound(){                       // iPhone pustí zvuk jen po klepnutí – připravíme ho při „jedu“
+    try{
+      this.ac = this.ac || new (window.AudioContext || window.webkitAudioContext)();
+      this.ac.resume?.();
+      const b = this.ac.createBuffer(1, 1, 22050), src = this.ac.createBufferSource(); src.buffer = b; src.connect(this.ac.destination); src.start(0);
+    } catch(e){}
+  },
+  alertAlight(a){
+    try { navigator.vibrate?.([400, 150, 400, 150, 800]); } catch(e){}
+    try{
+      const ac = this.ac; if (ac){ ac.resume?.();
+        [0, 0.35, 0.7].forEach((t, i) => {
+          const o = ac.createOscillator(), g = ac.createGain();
+          o.type = 'sine'; o.frequency.value = i === 2 ? 1175 : 880;
+          g.gain.setValueAtTime(0.0001, ac.currentTime + t);
+          g.gain.exponentialRampToValueAtTime(0.5, ac.currentTime + t + 0.02);
+          g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + t + 0.3);
+          o.connect(g).connect(ac.destination); o.start(ac.currentTime + t); o.stop(ac.currentTime + t + 0.32);
+        });
+      }
+    } catch(e){}
+    toast(`🔔 Připravte se k výstupu – ${a.name}`, 6000);
+  },
+  /* ---- spodní menu „Jízda“: zastávky a pokyny k přestupům až do cíle ---- */
+  renderGuide(){
+    const o = this.active; if (!o) return;
+    const R = o.ride, tOf = p => p.departure || p.arrival, tArr = p => p.arrival || p.departure;
+    const destName = Route.to?.name || 'cíl';
+    const nm = p => p.name === 'END' ? destName : p.name === 'START' ? 'start' : p.name;
+    let h = '';
+    // aktuální spoj – zastávky, výběr výstupu
+    if (R?.stops){
+      h += `<div class="card"><div class="row" style="gap:6px">${badge(o.lineObj)}<b>→ ${esc(R.head || o.headsign || '')}</b><span class="sm mut" style="margin-left:auto">${R.watch ? 'sdílená jízda' : 'právě jedete'}</span></div>
+        <div class="sm mut" style="margin:6px 0 2px">${R.alight == null ? 'Klepněte na zastávku, kde vystoupíte:' : 'Zastávky (klepnutím změníte výstup):'}</div>`;
+      const last = R.alight != null ? Math.max(R.alight, (R.idx||[])[0] || 0) : R.stops.length - 1;
+      for (const i of (R.idx || [])){ const p = R.stops[i];
+        if (i > last + 2) break;
+        h += `<div class="dep" data-al="${i}" style="padding:6px 0;${i===R.alight?'font-weight:700':''}${i > (R.alight ?? 1e9) ? ';opacity:.5' : ''}"><span style="width:24px">${i===R.alight?'🏁':'·'}</span><span style="flex:1">${esc(p.name)}${p.track?` <span class="mut sm">(${esc(p.track)})</span>`:''}</span><b>${fmtT(tOf(p))}</b></div>`; }
+      if (!(R.idx||[]).length) h += '<div class="sm mut">Spoj je na konečné.</div>';
+      h += '</div>';
+    }
+    // zbytek cesty ze Spojení: přestupy (pěší přesuny) a další spoje
+    const legs = o.allLegs || [];
+    const cur = legs.findIndex(l => l.tripId && l.tripId === o.lineObj?.tripId);
+    const startAt = R ? cur + 1 : Math.max(0, cur - 1);
+    if (legs.length && cur >= 0){
+      for (let i = startAt; i < legs.length; i++){
+        const l = legs[i];
+        if (l.mode === 'WALK'){
+          const isLast = i === legs.length - 1;
+          const nextT = legs[i+1];
+          const from = [l.from.lat, l.from.lon], to = [l.to.lat, l.to.lon];
+          const prevArr = legs[i-1]?.endTime, rez = nextT && prevArr ? Math.floor((new Date(nextT.startTime) - new Date(prevArr))/60000 - (l.duration||0)/60 * (80/Line.pace())) : null;
+          h += `<div class="card" style="border-left:4px solid #3b82f6">
+            <div><b>${isLast ? '🏁 Do cíle' : '🚶 Přestup'}</b> <span class="sm mut">· ${Math.round(l.distance||0)} m · ~${Math.max(1, Math.round((l.duration||0)/60))} min</span></div>
+            <div class="sm" style="margin-top:4px">Od zastávky <b>${esc(nm(l.from))}</b>${l.from.track?` (${esc(l.from.track)})`:''} jděte <b>${compass(bearing(from, to))}</b> ${isLast ? 'do cíle' : 'na zastávku'} <b>${esc(nm(l.to))}</b>${l.to.track?` (${esc(l.to.track)})`:''}.</div>
+            ${rez != null ? `<div class="sm" style="margin-top:2px">Na přestup máte <span class="${rez >= 1 ? 'tok' : rez >= 0 ? 'twarn' : 'tbad'}">${rez >= 1 ? 'rezervu ' + rez + ' min' : rez >= 0 ? 'těsně – pospěšte si' : 'málo času – přestup asi nestihnete'}</span></div>` : ''}
+            ${isLast ? `<div class="sm mut" style="margin-top:2px">Příjezd do cíle ${fmtT(l.endTime)}</div>` : ''}
+            <div class="row" style="gap:6px;margin-top:6px"><button class="btn sec sm" data-wshow="${i}">👁 V mapě</button>
+            ${!isLast && nextT && R && !R.watch && legs[cur+1] === l ? `<button class="btn sm" id="navNext" style="flex:1">🚶 Vystoupil jsem – na přestup</button>` : ''}</div></div>`;
+        } else if (l.tripId){
+          const n = (l.intermediateStops||[]).length + 1;
+          h += `<div class="card" style="border-left:4px solid ${lineColor(l)}">
+            <div class="row" style="gap:6px">${badge(l)}<b>→ ${esc(l.headsign || l.to.name)}</b></div>
+            <div class="sm" style="margin-top:4px"><b>${fmtT(l.startTime)}</b> ${esc(l.from.name)}${l.from.track?` (${esc(l.from.track)})`:''}</div>
+            <div class="sm mut">${n} ${n===1?'zastávka':n<5?'zastávky':'zastávek'} · ${Math.round(l.duration/60)} min</div>
+            <div class="sm"><b>${fmtT(l.endTime)}</b> vystupte: ${esc(nm(l.to))}${l.to.track?` (${esc(l.to.track)})`:''}</div></div>`;
+        }
+      }
+    }
+    if (!h) return;
+    if (h !== this._guide){ this._guide = h; $('#rideOut').innerHTML = h; this.bindGuide(); }
+    this.showRideTab(true);
+  },
+  bindGuide(){
+    const o = this.active, R = o?.ride, legs = o?.allLegs || [];
+    $('#rideOut').querySelectorAll('[data-al]').forEach(el => el.onclick = () => { R.alight = +el.dataset.al; this.render(); });
+    $('#rideOut').querySelectorAll('[data-wshow]').forEach(el => el.onclick = () => {
+      const l = legs[+el.dataset.wshow];
+      const pts = l.legGeometry?.points ? decodePoly(l.legGeometry.points, l.legGeometry.precision||6) : [[l.from.lat,l.from.lon],[l.to.lat,l.to.lon]];
+      L.polyline(pts, {color:'#3b82f6', weight:6, dashArray:'1 9'}).addTo(gRoute);
+      this.follow = false; this.render();
+      if (isMobile()) setPanel('min');
+      map.fitBounds(L.latLngBounds(pts).pad(0.6), {maxZoom:18, paddingTopLeft: isMobile()?[0,200]:[430,0], paddingBottomRight: isMobile()?[0,140]:[0,0]});
+    });
+    const nb = $('#navNext'); if (nb) nb.onclick = () => this.toTransfer();
+  },
+  showRideTab(on){
+    const b = $('#tabRide'); if (!b) return;
+    if (on && b.style.display === 'none'){ b.style.display = ''; this._prevTab = document.querySelector('.tabs button.on')?.dataset.t || 'line'; showTab('ride'); if (isMobile() && panel.classList.contains('hide')) setPanel('min'); }
+    if (!on && b.style.display !== 'none'){ b.style.display = 'none'; this._guide = ''; $('#rideOut').innerHTML = ''; if (document.querySelector('#t-ride.on')) showTab(this._prevTab || 'line'); }
+  },
+  toTransfer(){
+    const o = this.active, R = o.ride, l = o.legs[1]; clearInterval(this.rideTimer);
+    const al = R.alight != null ? R.stops[R.alight] : o.legs[0].to;
+    const wl = (o.allLegs||[]).find(x => x.mode === 'WALK' && x.to?.name === l.from.name && new Date(x.startTime) >= new Date(o.legs[0].endTime) - 60000);
+    const walkPts = wl?.legGeometry?.points ? decodePoly(wl.legGeometry.points, wl.legGeometry.precision||6) : null;
+    this.start({stop:{name:l.from.name, lat:l.from.lat, lon:l.from.lon, track:l.from.track}, dep:l.startTime, lineObj:l, headsign:l.headsign,
+      legs:o.legs.slice(1), allLegs:o.allLegs, from:{name:al.name, lat:al.lat, lon:al.lon},
+      walkPts: walkPts && walkPts.length > 1 ? walkPts : null, walkSec: wl?.duration, walkDist: wl?.distance, walkAt: [al.lat, al.lon]});
   },
   estPos(){
     const S = this.active?.ride?.stops; if (!S?.length) return null;
@@ -841,6 +922,7 @@ const Nav = {
     $('#nav').style.display = 'block'; document.body.classList.add('navon');
     $('#navEnd').onclick = () => this.stop();
     $('#navBoard') && ($('#navBoard').onclick = () => this.board());
+    if (o.allLegs) this.renderGuide();
     $('#navFollow').onclick = () => { this.follow = !this.follow; this.applyFocus(); this.render(); };
     if (this.follow && !manualPos && here === me && map.getBounds && !map.getBounds().pad(-0.15).contains(me)) map.panTo(me);
     if (this.line && !o.walkSec && !o.walkPts) this.line.setLatLngs([here, target]);
