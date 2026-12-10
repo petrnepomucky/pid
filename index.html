@@ -32,9 +32,10 @@ button,input,select{font:inherit;color:inherit}
 @media (min-width:821px){ #panel{top:12px;left:12px;bottom:12px;width:410px;border-radius:16px} #handle{display:none} }
 @media (max-width:820px){
   #panel{left:0;right:0;bottom:0;height:52vh;padding-bottom:env(safe-area-inset-bottom);border-radius:18px 18px 0 0;transition:height .25s}
-  #panel.min{height:122px} #panel.hide{height:calc(30px + env(safe-area-inset-bottom))} #panel.max{height:calc(100vh - 60px - env(safe-area-inset-top))}
+  #panel.min{height:122px} #panel.hide{height:calc(64px + env(safe-area-inset-bottom))} #panel.max{height:calc(100vh - 60px - env(safe-area-inset-top))}
 }
-#handle{padding:8px 0 2px;display:flex;justify-content:center;cursor:pointer}
+#handle{padding:10px 0 8px;margin-bottom:-6px;display:flex;justify-content:center;cursor:pointer;touch-action:none}
+#panel>header{touch-action:none;cursor:pointer}
 #handle i{width:44px;height:5px;border-radius:3px;background:#555c66}
 header{padding:10px 14px 0;display:flex;align-items:center;gap:10px}
 header h1{font-size:17px;margin:0;font-weight:700;letter-spacing:.2px}
@@ -113,7 +114,7 @@ select.inp{padding:10px}
 /* map controls */
 .mctl{position:fixed;z-index:450;right:12px;display:flex;flex-direction:column;gap:8px}
 @media (min-width:821px){.mctl{bottom:30px}}
-@media (max-width:820px){.mctl{bottom:calc(52vh + 12px)} body.pmin .mctl{bottom:134px} body.phide .mctl{bottom:calc(42px + env(safe-area-inset-bottom))} body.pmax .mctl{display:none}}
+@media (max-width:820px){.mctl{bottom:calc(52vh + 12px)} body.pmin .mctl{bottom:134px} body.phide .mctl{bottom:calc(76px + env(safe-area-inset-bottom))} body.pmax .mctl{display:none}}
 .mctl button{width:46px;height:46px;border-radius:12px;border:0;background:var(--panel);color:var(--txt);font-size:20px;box-shadow:0 2px 10px rgba(0,0,0,.4);cursor:pointer}
 .mctl button.on{background:var(--acc);color:#111}
 .vw{position:relative;width:40px;height:40px;display:flex;align-items:center;justify-content:center;cursor:pointer}
@@ -441,7 +442,22 @@ function showTab(t){
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.t));
 const panel = $('#panel');
 function setPanel(s){ panel.classList.remove('min','max','hide'); document.body.classList.remove('pmin','pmax','phide'); if (s){ panel.classList.add(s); document.body.classList.add('p'+s); } }
-$('#handle').onclick = () => setPanel(panel.classList.contains('hide') ? '' : panel.classList.contains('min') ? '' : panel.classList.contains('max') ? 'min' : 'max');
+/* vytahování menu: klepnutí na úchyt/hlavičku, nebo tažení prstem nahoru/dolů */
+const pState = () => panel.classList.contains('hide') ? 'hide' : panel.classList.contains('min') ? 'min' : panel.classList.contains('max') ? 'max' : '';
+const P_ORDER = ['hide', 'min', '', 'max'];
+function panelStep(d){ const i = P_ORDER.indexOf(pState()); setPanel(P_ORDER[Math.max(0, Math.min(3, i + d))]); }
+let pTouch = null;
+for (const el of [$('#handle'), document.querySelector('#panel>header')]){
+  el.addEventListener('touchstart', e => { pTouch = {y:e.touches[0].clientY, t:Date.now()}; }, {passive:true});
+  el.addEventListener('touchmove', e => { e.preventDefault(); }, {passive:false});
+  el.addEventListener('touchend', e => {
+    if (!pTouch) return; const dy = e.changedTouches[0].clientY - pTouch.y; pTouch = null;
+    if (Math.abs(dy) > 25){ panelStep(dy < 0 ? (dy < -180 ? 2 : 1) : (dy > 180 ? -2 : -1)); e.preventDefault(); }
+  });
+  el.addEventListener('click', () => {
+    const st = pState(); setPanel(st === 'hide' || st === 'min' ? '' : st === '' ? 'max' : 'min');
+  });
+}
 const isMobile = () => matchMedia('(max-width:820px)').matches;
 
 /* =============== LINKA A OKOLÍ =============== */
