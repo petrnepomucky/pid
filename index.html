@@ -86,6 +86,10 @@ body.picking #nav{display:none!important}
 .pin{width:30px;height:40px;position:relative}
 .pin::before{content:'';position:absolute;left:3px;top:0;width:24px;height:24px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--pc);border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.45)}
 .pin b{position:absolute;left:0;right:0;top:5px;text-align:center;color:#fff;font-size:12px;font-weight:800}
+.pin.goal::before{background:repeating-conic-gradient(#111 0 25%,#fff 0 50%) 0 0/10px 10px;border-color:#111}
+.pin.goal b{top:3px;font-size:14px;filter:drop-shadow(0 0 2px #fff)}
+.pin.from b{top:6px;font-size:10px}
+.goal-ico{width:30px;height:30px;border-radius:50%;background:#fff;border:3px solid #111;display:flex;align-items:center;justify-content:center;font-size:16px;box-shadow:0 2px 6px rgba(0,0,0,.45)}
 .acl{position:absolute;left:0;right:0;top:100%;z-index:20;background:var(--card);border:1px solid var(--line);border-radius:10px;margin-top:4px;max-height:260px;overflow:auto;display:none}
 .acl div{padding:9px 12px;cursor:pointer;border-bottom:1px solid var(--line)}
 .acl div:last-child{border:0}
@@ -1370,8 +1374,8 @@ const Route = {
       }
     }
     const f = it.legs[0].from, t = it.legs[it.legs.length-1].to;
-    L.circleMarker([f.lat,f.lon], {radius:7, color:'#111', weight:3, fillColor:'#22c55e', fillOpacity:1}).bindTooltip('Start').addTo(gRoute);
-    L.circleMarker([t.lat,t.lon], {radius:7, color:'#111', weight:3, fillColor:'#ef4444', fillOpacity:1}).bindTooltip('Cíl').addTo(gRoute);
+    L.circleMarker([f.lat,f.lon], {radius:7, color:'#111', weight:3, fillColor:'#fff', fillOpacity:1}).bindTooltip('Start').addTo(gRoute);
+    L.marker([t.lat,t.lon], {zIndexOffset:800, icon:L.divIcon({className:'', html:'<div class="goal-ico">🏁</div>', iconSize:[30,30], iconAnchor:[15,15]})}).bindTooltip('Cíl').addTo(gRoute);
     if (all.length) map.fitBounds(L.latLngBounds(all).pad(0.1), {paddingTopLeft: isMobile()?[0,0]:[430,0], paddingBottomRight: isMobile()?[0,innerHeight*0.5]:[0,0]});
   }
 };
@@ -1446,7 +1450,7 @@ const Pick = {
   start(which){
     this.which = which;
     document.body.classList.add('picking');
-    $('#pickTxt').textContent = which==='to' ? '🎯 Klepněte do mapy na cíl' : '🟢 Klepněte do mapy na start';
+    $('#pickTxt').textContent = which==='to' ? '🏁 Klepněte do mapy na cíl' : '⚪ Klepněte do mapy na start';
     $('#pickBar').style.display = 'flex';
     if (isMobile()) setPanel('min');
   },
@@ -1464,9 +1468,9 @@ const Pick = {
   pin(which, p){
     if (this.pins[which]){ map.removeLayer(this.pins[which]); delete this.pins[which]; }
     if (!p) return;
-    const col = which==='to' ? '#ef4444' : '#22c55e';
+    const col = which==='to' ? '#111' : '#475569';   // ne červená/zelená – ať to nevypadá jako metro C/A
     const m = L.marker([p.lat, p.lon], {draggable:true, zIndexOffset:900, autoPan:true,
-      icon:L.divIcon({className:'', html:`<div class="pin" style="--pc:${col}"><b>${which==='to'?'C':'S'}</b></div>`, iconSize:[30,40], iconAnchor:[15,38]})})
+      icon:L.divIcon({className:'', html:`<div class="pin ${which==='to'?'goal':'from'}" style="--pc:${col}"><b>${which==='to'?'':'●'}</b></div>`, iconSize:[30,40], iconAnchor:[15,38]})})
       .bindTooltip(which==='to' ? 'Cíl – přetažením změníte' : 'Start – přetažením změníte', {direction:'top', offset:[0,-34]})
       .addTo(map);
     m.on('dragend', () => { this.which = which; this.choose(m.getLatLng()); });
