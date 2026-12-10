@@ -5,7 +5,8 @@ Osobní webová aplikace nad otevřenými daty Pražské integrované dopravy �
 - **Linka a okolí** – podle polohy a čísla linky najde nejbližší zastávky s odjezdy a ukáže, jestli spoj pěšky stihnete.
 - **Navigace na zastávku** – odpočet do odjezdu, pěší trasa, otevření v Mapy.cz / Google Maps.
 - **Živá vozidla** – všechny vozy v mapě (nebo jen zadaná linka) se šipkou směru; po kliknutí cílová stanice, zpoždění, další zastávky a trasa spoje.
-- **Spojení** – vyhledání nejrychlejšího spojení na cílovou adresu.
+- **Spojení** – vyhledání nejrychlejšího spojení na cílovou adresu, tlačítko **Sdílet cestu** (popis + odkaz, který otevře stejné spojení).
+- **Jedu tímto spojem** – po nástupu (i když aplikace hlásila „nestihnete“) ukazuje příští zastávky, zpoždění a odpočet do zvolené výstupní zastávky.
 
 Celá aplikace je jeden soubor `index.html` (Leaflet, bez sestavování). Jde nainstalovat jako aplikace (PWA): na iPhonu Safari → Sdílet → Přidat na plochu, na Androidu Chrome → Instalovat aplikaci.
 
