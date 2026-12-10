@@ -893,7 +893,11 @@ const Route = {
       this.cursor = res.nextPageCursor;
       $('#sortChips').style.display = 'flex';
       this.render();
-      if (!more && this.list().length) this.select(0);
+      if (!more && this.list().length){
+        let i = 0;
+        if (this.wantStart){ const j = this.list().findIndex(x => !x._direct && Math.abs(new Date(x.startTime) - new Date(this.wantStart)) < 90000); if (j >= 0) i = j; this.wantStart = null; }
+        this.select(i);
+      }
     } catch(e){
       $('#routeOut').innerHTML = `<div class="msg">Spojení se nepodařilo najít (${esc(e.message)}).</div>`;
     }
@@ -934,6 +938,7 @@ const Route = {
     $('#routeOut').innerHTML = h;
     $('#routeOut').querySelectorAll('.it').forEach(el => el.onclick = e => { if (e.target.closest('button')) return; this.select(+el.dataset.i); });
     $('#moreIt') && ($('#moreIt').onclick = () => this.search(true));
+    const sb = $('#shareIt'); if (sb) sb.onclick = () => this.share(this.list()[this.sel]);
     const nb = $('#navFirst'); if (nb) nb.onclick = () => {
       const it = this.list()[this.sel]; const l = this.firstTransit(it);
       Nav.start({stop:{name:l.from.name, lat:l.from.lat, lon:l.from.lon, track:l.from.track}, dep:l.startTime, lineObj:l, headsign:l.headsign,
@@ -957,7 +962,61 @@ const Route = {
       }
     }
     if (this.firstTransit(it)) h += `<button class="btn" id="navFirst" style="width:100%;margin-top:6px">🚶 Navigovat na první zastávku</button>`;
+    h += `<button class="btn sec" id="shareIt" style="width:100%;margin-top:6px">📤 Sdílet cestu</button>`;
     return h + '</div>';
+  },
+  shareText(it){
+    const f = it.legs[0].from, t = it.legs[it.legs.length-1].to;
+    const fromName = this.from ? this.from.name : (f.name && f.name !== 'START' ? f.name : 'Start');
+    const toName = this.to ? this.to.name : t.name;
+    const day = new Date(it.startTime).toLocaleDateString('cs-CZ', {weekday:'short', day:'numeric', month:'numeric', timeZone:TZ});
+    const lines = [`🧭 ${fromName} → ${toName}`, `${day} ${fmtT(it.startTime)} → ${fmtT(it.endTime)} (${Math.round(it.duration/60)} min)`, ''];
+    for (const l of it.legs){
+      if (l.mode==='WALK'||l.mode==='BIKE'||l.mode==='CAR') lines.push(`${MODE_ICON[l.mode]||''} ${Math.max(1,Math.round(l.duration/60))} min pěšky → ${l.to.name}`);
+      else {
+        const name = l.routeShortName || l.displayName || l.tripShortName || '';
+        lines.push(`${TYPES[vtype(l)].label} ${name} → ${l.headsign || l.to.name}`);
+        lines.push(`   ${fmtT(l.startTime)} ${l.from.name}${l.from.track?' ('+l.from.track+')':''} – ${fmtT(l.endTime)} ${l.to.name}`);
+      }
+    }
+    return lines.join('\n');
+  },
+  shareUrl(it){
+    const f = this.fromPlace(), t = this.to;
+    const c = p => `${(+p.lat).toFixed(5)},${(+p.lon).toFixed(5)}`;
+    const q = new URLSearchParams();
+    q.set('z', c(f)); q.set('zn', this.from ? f.name : 'Start');
+    q.set('k', c(t)); q.set('kn', t.name);
+    q.set('t', new Date(it.startTime).toISOString().slice(0,16) + 'Z');
+    return `${location.origin}${location.pathname}?${String(q).replace(/%2C/g, ",")}`;
+  },
+  async share(it){
+    if (!it || !this.to || !this.fromPlace()) return;
+    const url = this.shareUrl(it), text = this.shareText(it);
+    if (navigator.share){
+      try { await navigator.share({title:'Cesta MHD', text: text + '\n\n', url}); return; }
+      catch(e){ if (e.name === 'AbortError') return; }
+    }
+    try { await navigator.clipboard.writeText(text + '\n\n' + url); toast('Cesta zkopírována – vložte ji do zprávy.'); }
+    catch(e){ prompt('Zkopírujte odkaz na cestu:', url); }
+  },
+  fromLink(){
+    const q = new URLSearchParams(location.search);
+    const pt = (v, n) => { const m = /^(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(v||''); return m ? {name:n || 'Místo', lat:+m[1], lon:+m[2]} : null; };
+    const f = pt(q.get('z'), q.get('zn')), t = pt(q.get('k'), q.get('kn'));
+    if (!f || !t) return false;
+    history.replaceState(null, '', location.pathname);
+    this.setPlace('from', f); this.setPlace('to', t);
+    const tm = q.get('t') ? new Date(q.get('t')) : null;
+    if (tm && !isNaN(tm) && tm > Date.now() - 2*3600e3){
+      $('#when').value = 'dep';
+      $('#whenT').value = new Date(tm - tm.getTimezoneOffset()*60000).toISOString().slice(0,16);
+      $('#whenT').style.display = '';
+      this.wantStart = tm.toISOString();
+    }
+    showTab('route');
+    this.search();
+    return true;
   },
   select(idx){
     this.sel = idx; this.render();
@@ -1105,6 +1164,7 @@ async function geocode(q, signal){
 autocomplete($('#fromIn'), $('#fromL'), 'from');
 autocomplete($('#toIn'), $('#toL'), 'to');
 const lastTo = store.get('lastTo', null); if (lastTo) Route.setPlace('to', lastTo);
+const sharedRoute = Route.fromLink();   // otevřený odkaz „Sdílet cestu“
 
 /* instalovatelná aplikace (PWA) */
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
