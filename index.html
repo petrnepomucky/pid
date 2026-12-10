@@ -32,7 +32,7 @@ button,input,select{font:inherit;color:inherit}
 @media (min-width:821px){ #panel{top:12px;left:12px;bottom:12px;width:410px;border-radius:16px} #handle{display:none} }
 @media (max-width:820px){
   #panel{left:0;right:0;bottom:0;height:52vh;padding-bottom:env(safe-area-inset-bottom);border-radius:18px 18px 0 0;transition:height .25s}
-  #panel.min{height:122px} #panel.max{height:calc(100vh - 60px - env(safe-area-inset-top))}
+  #panel.min{height:122px} #panel.hide{height:calc(30px + env(safe-area-inset-bottom))} #panel.max{height:calc(100vh - 60px - env(safe-area-inset-top))}
 }
 #handle{padding:8px 0 2px;display:flex;justify-content:center;cursor:pointer}
 #handle i{width:44px;height:5px;border-radius:3px;background:#555c66}
@@ -107,11 +107,13 @@ select.inp{padding:10px}
 #nav .big{font-size:30px;font-weight:800;letter-spacing:.5px}
 #nav .st{font-weight:700;margin:2px 0 6px}
 #nav .acts{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+#nav.mini{max-height:122px;overflow:hidden;cursor:pointer}
+#nav.mini::after{content:'▾ klepnutím rozbalíte';position:absolute;left:0;right:0;bottom:0;padding:14px 0 6px;text-align:center;font-size:12px;color:var(--mut,#aaa);background:linear-gradient(transparent,var(--panel) 55%);border-radius:0 0 14px 14px}
 
 /* map controls */
 .mctl{position:fixed;z-index:450;right:12px;display:flex;flex-direction:column;gap:8px}
 @media (min-width:821px){.mctl{bottom:30px}}
-@media (max-width:820px){.mctl{bottom:calc(52vh + 12px)} body.pmin .mctl{bottom:134px} body.pmax .mctl{display:none}}
+@media (max-width:820px){.mctl{bottom:calc(52vh + 12px)} body.pmin .mctl{bottom:134px} body.phide .mctl{bottom:calc(42px + env(safe-area-inset-bottom))} body.pmax .mctl{display:none}}
 .mctl button{width:46px;height:46px;border-radius:12px;border:0;background:var(--panel);color:var(--txt);font-size:20px;box-shadow:0 2px 10px rgba(0,0,0,.4);cursor:pointer}
 .mctl button.on{background:var(--acc);color:#111}
 .vw{position:relative;width:40px;height:40px;display:flex;align-items:center;justify-content:center;cursor:pointer}
@@ -436,8 +438,8 @@ function showTab(t){
 }
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.t));
 const panel = $('#panel');
-function setPanel(s){ panel.classList.remove('min','max'); document.body.classList.remove('pmin','pmax'); if (s){ panel.classList.add(s); document.body.classList.add('p'+s); } }
-$('#handle').onclick = () => setPanel(panel.classList.contains('min') ? '' : panel.classList.contains('max') ? 'min' : 'max');
+function setPanel(s){ panel.classList.remove('min','max','hide'); document.body.classList.remove('pmin','pmax','phide'); if (s){ panel.classList.add(s); document.body.classList.add('p'+s); } }
+$('#handle').onclick = () => setPanel(panel.classList.contains('hide') ? '' : panel.classList.contains('min') ? '' : panel.classList.contains('max') ? 'min' : 'max');
 const isMobile = () => matchMedia('(max-width:820px)').matches;
 
 /* =============== LINKA A OKOLÍ =============== */
@@ -609,7 +611,7 @@ const Nav = {
       }
     } catch(e){ /* zůstane přímá čára */ }
   },
-  stop(){ this.active = null; clearInterval(this.timer); clearInterval(this.rideTimer); gRoute.clearLayers(); $('#nav').style.display='none'; document.body.classList.remove('navon'); Veh.setFocus(null); if (isMobile()) setPanel(''); },
+  stop(){ this.active = null; clearInterval(this.timer); clearInterval(this.rideTimer); gRoute.clearLayers(); $('#nav').style.display='none'; $('#nav').classList.remove('mini'); document.body.classList.remove('navon'); Veh.setFocus(null); if (isMobile()) setPanel(''); },
   here(){                              // při přestupu a nepřesném GPS počítej od výstupní zastávky
     const o = this.active;
     if (o?.from && (!me || meAcc > 100 || dist(me, [o.from.lat, o.from.lon]) > 400)) return o.fromLL || (o.fromLL = [o.from.lat, o.from.lon]);
@@ -1055,6 +1057,16 @@ function renderLegend(){
 }
 renderLegend();
 map.on('dragstart', () => { Veh.follow = false; });
+/* posun mapy prstem: schovat nabídku i panel navigace, ať je vidět mapa */
+map.on('dragstart', () => {
+  if (!isMobile()) return;
+  if (!panel.classList.contains('hide')) setPanel('hide');
+  if (Nav.active) $('#nav').classList.add('mini');
+});
+$('#nav').addEventListener('click', e => {
+  if (!$('#nav').classList.contains('mini')) return;
+  e.stopPropagation(); e.preventDefault(); $('#nav').classList.remove('mini');
+}, true);
 
 /* =============== SPOJENÍ =============== */
 const Route = {
