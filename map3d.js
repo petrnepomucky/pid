@@ -8,7 +8,12 @@ const SRC = {
   basemap:   IPR + 'zakladni_mapa_3D_model/VectorTileServer',
   buildings: IPR + 'budovy3D_2020_2/SceneServer',
   terrain:   IPR + '3D_model_terenu_WEL/ImageServer',
+  mesh:      IPR + 'praha2023_merged_WM/SceneServer',             // fotorealistický model 2023 (barevný, se zelení)
+  trees:     IPR + 'stromy_b_wgs_select/SceneServer',             // stromy jako body
+  streets:   'https://ags.cuzk.gov.cz/arcgis/rest/services/RUIAN/Prohlizeci_sluzba_nad_daty_RUIAN/MapServer/4',      // RÚIAN ulice (ČÚZK)
+  districts: 'https://services-eu1.arcgis.com/hdiEeK2mI0XJkj9t/ArcGIS/rest/services/arccr_v43_view/FeatureServer/1',  // ArcČR městské části
 };
+const STYLES = {foto:'📷 Fotorealistický 3D model (2023)', model:'🏙 3D model budov se stromy'};
 let mods = null, loading = null;
 
 function loadArc(){
@@ -18,8 +23,9 @@ function loadArc(){
     const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = ARC + 'esri/themes/dark/main.css'; document.head.appendChild(css);
     const s = document.createElement('script'); s.src = ARC; s.onerror = () => { loading = null; fail(new Error('ArcGIS se nenačetl')); };
     s.onload = () => window.require(['esri/Map','esri/views/SceneView','esri/layers/VectorTileLayer','esri/layers/SceneLayer','esri/layers/ElevationLayer',
-      'esri/layers/GraphicsLayer','esri/Graphic','esri/Basemap'], (Map, SceneView, VectorTileLayer, SceneLayer, ElevationLayer, GraphicsLayer, Graphic, Basemap) => {
-        mods = {Map, SceneView, VectorTileLayer, SceneLayer, ElevationLayer, GraphicsLayer, Graphic, Basemap}; ok(mods);
+      'esri/layers/GraphicsLayer','esri/Graphic','esri/Basemap','esri/layers/IntegratedMeshLayer','esri/layers/FeatureLayer'],
+      (Map, SceneView, VectorTileLayer, SceneLayer, ElevationLayer, GraphicsLayer, Graphic, Basemap, IntegratedMeshLayer, FeatureLayer) => {
+        mods = {Map, SceneView, VectorTileLayer, SceneLayer, ElevationLayer, GraphicsLayer, Graphic, Basemap, IntegratedMeshLayer, FeatureLayer}; ok(mods);
       }, fail);
     document.head.appendChild(s);
   });
@@ -70,11 +76,29 @@ const Map3D = {
     });
     terrain.load().catch(() => { m.ground = 'world-elevation'; });   // když terén IPR nejde, použít celosvětový (jinak by budovy visely ve vzduchu)
     const buildings = new M.SceneLayer({url: SRC.buildings, popupEnabled:false,
-      renderer:{type:'simple', symbol:{type:'mesh-3d', symbolLayers:[{type:'fill', material:{color:[244,242,238]}, edges:{type:'solid', color:[120,120,120,0.35], size:0.6}}]}}});
+      renderer:{type:'simple', symbol:{type:'mesh-3d', symbolLayers:[{type:'fill', material:{color:[244,240,232]}, edges:{type:'solid', color:[120,110,100,0.35], size:0.6}}]}}});
+    // stromy: koruna (zelená koule) na kmeni
+    const trees = new M.SceneLayer({url: SRC.trees, popupEnabled:false,
+      renderer:{type:'simple', symbol:{type:'point-3d', symbolLayers:[
+        {type:'object', resource:{primitive:'cylinder'}, material:{color:[110,80,50]}, width:0.5, depth:0.5, height:3, anchor:'bottom'},
+        {type:'object', resource:{primitive:'sphere'}, material:{color:[78,140,62]}, width:6, depth:6, height:6.5, anchor:'relative', anchorPosition:{x:0, y:0, z:-0.85}}]}}});
+    const mesh = new M.IntegratedMeshLayer({url: SRC.mesh});
+    // popisky: městské části (větší) a ulice (zblízka)
+    const label = (size, color, halo, weight) => ({type:'label-3d', symbolLayers:[{type:'text', material:{color}, halo:{color:halo, size:1.6}, size, font:{family:'Inter, Arial, sans-serif', weight}}]});
+    const districts = new M.FeatureLayer({url: SRC.districts, definitionExpression:'obec = 554782', outFields:['nazev'], popupEnabled:false,
+      minScale: 150000, maxScale: 0, elevationInfo:{mode:'on-the-ground'},
+      renderer:{type:'simple', symbol:{type:'simple-fill', color:[0,0,0,0], outline:{color:[124,58,237,0.7], width:1.5, style:'dash'}}},
+      labelingInfo:[{labelExpressionInfo:{expression:'$feature.nazev'}, symbol:label(15, [70,30,140], [255,255,255,0.95], 'bold'), maxScale:2500}]});
+    const streets = new M.FeatureLayer({url: SRC.streets, outFields:['nazev'], popupEnabled:false,
+      minScale: 7000, maxScale: 0, elevationInfo:{mode:'relative-to-ground', offset:4},
+      renderer:{type:'simple', symbol:{type:'simple-line', color:[0,0,0,0], width:0}},
+      labelingInfo:[{labelExpressionInfo:{expression:'$feature.nazev'}, symbol:label(11, [30,30,30], [255,255,255,0.95], 'bold')}]});
+    this.layers = {buildings, trees, mesh};
     this.gRoute = new M.GraphicsLayer({elevationInfo:{mode:'relative-to-ground', offset:1.5}});
     this.gMe    = new M.GraphicsLayer({elevationInfo:{mode:'relative-to-ground', offset:2}});
     this.gVeh   = new M.GraphicsLayer({elevationInfo:{mode:'relative-to-ground', offset:3}});
-    m.addMany([buildings, this.gRoute, this.gMe, this.gVeh]);
+    m.addMany([mesh, buildings, trees, districts, streets, this.gRoute, this.gMe, this.gVeh]);
+    this.setStyle(store.get('3dstyle', 'foto'), true);
     const c = map.getCenter();
     this.view = new M.SceneView({container: el, map: m,
       qualityProfile: isMobile() ? 'low' : 'medium',
@@ -105,12 +129,21 @@ const Map3D = {
     $('#attrMap').dataset.orig ??= $('#attrMap').innerHTML;
     $('#attrMap').innerHTML = '3D model © <a href="https://geoportalpraha.cz" target="_blank" rel="noopener">IPR Praha</a>';
   },
+  /* styl 3D: fotorealistický (barevný, se zelení) ↔ model budov se stromy */
+  setStyle(st, quiet){
+    this.style = STYLES[st] ? st : 'foto'; store.set('3dstyle', this.style);
+    const L3 = this.layers; if (!L3) return;
+    L3.mesh.visible = this.style === 'foto';
+    L3.buildings.visible = L3.trees.visible = this.style === 'model';
+    if (!quiet) toast(STYLES[this.style], 1500);
+  },
+  cycleStyle(){ this.setStyle(this.style === 'foto' ? 'model' : 'foto'); },
   disable(){
     this.on = false; document.body.classList.remove('in3d'); store.set('3d', false);
     $('#b3d').classList.remove('on');
     clearInterval(this.timer); map.off('moveend', this.onMove);
     if (this.view){ const ctr = this.view.center; if (ctr) map.setView([ctr.latitude, ctr.longitude], map.getZoom(), {animate:false}); this.view.destroy(); this.view = null; }
-    $('#map3d')?.remove(); this.graphics.clear(); this.routeSig = '';
+    $('#map3d')?.remove(); this.graphics.clear(); this.routeSig = ''; this.layers = null;
     if ($('#attrMap').dataset.orig) $('#attrMap').innerHTML = $('#attrMap').dataset.orig;
     map.invalidateSize();
   },

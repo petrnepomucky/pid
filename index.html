@@ -403,7 +403,7 @@ layers.forEach(x => x.l.on('tileerror', () => {
   layerIdx = layers.findIndex(y => y.name === 'OpenStreetMap');
   toast('Mapy.cz nejsou dostupné – používám OpenStreetMap', 3000);
 }));
-$('#bLayer').onclick = () => { map.removeLayer(layers[layerIdx].l); layerIdx=(layerIdx+1)%layers.length; layers[layerIdx].l.addTo(map); store.set('layerName', layers[layerIdx].name); toast('Mapa: '+layers[layerIdx].name, 1200); };
+$('#bLayer').onclick = () => { if (window.Map3D?.on) return Map3D.cycleStyle(); map.removeLayer(layers[layerIdx].l); layerIdx=(layerIdx+1)%layers.length; layers[layerIdx].l.addTo(map); store.set('layerName', layers[layerIdx].name); toast('Mapa: '+layers[layerIdx].name, 1200); };
 
 const gResults = L.layerGroup().addTo(map);   // zastávky z hledání linky
 const gRoute   = L.layerGroup().addTo(map);   // vykreslené spojení / chůze
@@ -1506,7 +1506,7 @@ document.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => Pick.sta
 $('#pickCancel').onclick = () => { Pick.cancel(); if (isMobile()) setPanel(''); };
 map.on('click', e => { if (Pick.which) Pick.choose(e.latlng); });
 /* 3D model Prahy (IPR) – modul se načte až při prvním zapnutí */
-function load3D(){ return window.Map3D ? Promise.resolve() : new Promise((ok, fail) => { const s = document.createElement('script'); s.src = 'map3d.js?v=1'; s.onload = ok; s.onerror = fail; document.head.appendChild(s); }); }
+function load3D(){ return window.Map3D ? Promise.resolve() : new Promise((ok, fail) => { const s = document.createElement('script'); s.src = 'map3d.js?v=2'; s.onload = ok; s.onerror = fail; document.head.appendChild(s); }); }
 $('#b3d').onclick = () => load3D().then(() => Map3D.toggle()).catch(() => toast('3D pohled se nepodařilo načíst.'));
 if (store.get('3d', false)) setTimeout(() => $('#b3d').click(), 1200);
 
