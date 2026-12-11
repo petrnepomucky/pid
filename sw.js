@@ -1,7 +1,7 @@
 // PID mapa – service worker: aplikace se načte i při slabém signálu.
 // Živá data (Transitous, Mapy.cz) se nikdy necachují.
-const CACHE = 'pidmapa-v14';
-const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
+const CACHE = 'pidmapa-v15';
+const SHELL = ['./', 'index.html', 'map3d.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css',
   'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });

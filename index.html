@@ -24,6 +24,12 @@
 html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 button,input,select{font:inherit;color:inherit}
 #map{position:fixed;inset:0;z-index:0}
+#map3d{position:fixed;inset:0;z-index:1;background:#dfe3e8}
+body.in3d #map{visibility:hidden}
+body.in3d .leaflet-control-attribution{display:none}
+#b3d.on{background:var(--acc)}
+#v3info{display:none;position:fixed;z-index:620;left:12px;right:12px;top:calc(56px + env(safe-area-inset-top));max-width:380px;background:var(--panel);color:var(--txt);border-radius:14px;padding:10px 12px;box-shadow:0 6px 24px rgba(0,0,0,.5)}
+#map3d .esri-attribution{font-size:10px}
 .leaflet-container{background:#dfe3e8}
 .leaflet-top{top:env(safe-area-inset-top)}
 
@@ -163,7 +169,9 @@ body.focused #legend{display:none}
   <button id="bLocate" title="Moje poloha">◎</button>
   <button id="bVeh" title="Živá vozidla (vše, nebo jen zadaná linka)">🚋</button>
   <button id="bLayer" title="Přepnout mapu">🗺</button>
+  <button id="b3d" title="3D model Prahy (IPR Praha)">🏙</button>
 </div>
+<div id="v3info"></div>
 
 <div id="legend"></div>
 <div id="nav"></div>
@@ -1480,6 +1488,10 @@ const Pick = {
 document.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => Pick.start(b.dataset.pick));
 $('#pickCancel').onclick = () => { Pick.cancel(); if (isMobile()) setPanel(''); };
 map.on('click', e => { if (Pick.which) Pick.choose(e.latlng); });
+/* 3D model Prahy (IPR) – modul se načte až při prvním zapnutí */
+function load3D(){ return window.Map3D ? Promise.resolve() : new Promise((ok, fail) => { const s = document.createElement('script'); s.src = 'map3d.js?v=1'; s.onload = ok; s.onerror = fail; document.head.appendChild(s); }); }
+$('#b3d').onclick = () => load3D().then(() => Map3D.toggle()).catch(() => toast('3D pohled se nepodařilo načíst.'));
+if (store.get('3d', false)) setTimeout(() => $('#b3d').click(), 1200);
 
 async function geocode(q, signal){
   const bias = me || CONFIG.PRAGUE;
