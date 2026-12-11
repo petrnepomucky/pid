@@ -282,7 +282,7 @@ async function api(path, params = {}, signal){
     u.searchParams.set(k, Array.isArray(v) ? v.join(',') : v);
   }
   const r = await fetch(u, {signal, referrerPolicy:'strict-origin-when-cross-origin'});
-  if (!r.ok) throw new Error('Server odpověděl ' + r.status);
+  if (!r.ok){ const e = new Error('Server odpověděl ' + r.status); e.status = r.status; e.retryAfter = +r.headers.get('Retry-After') || 0; throw e; }
   return r.json();
 }
 
@@ -1064,11 +1064,16 @@ const Veh = {
     this.on = force ?? !this.on; $('#bVeh').classList.toggle('on', this.on); document.body.classList.toggle('veh-on', this.on); store.set('veh', this.on);
     clearInterval(this.timer); clearInterval(this.anim);
     if (this.on){
-      this.refresh(); this.timer = setInterval(() => this.refresh(), 20000); this.anim = setInterval(() => this.draw(), 500);
+      this.fails = 0; this.refresh(); this.timer = setInterval(() => this.refresh(), 20000); this.anim = setInterval(() => this.draw(), 500);
       toast(this.filter() ? `Vozidla linky ${this.filter()}` : 'Živá vozidla v mapě', 1500);
-    } else { gVeh.clearLayers(); this.markers.clear(); this.unselect(); }
+    } else { clearTimeout(this.retry); gVeh.clearLayers(); this.markers.clear(); this.unselect(); }
   },
-  refreshSoon(){ clearTimeout(this.soon); this.soon = setTimeout(() => this.refresh(), 500); },
+  refreshSoon(){                      // po posunu mapy – ne častěji než jednou za 3 s (server jinak odmítá)
+    clearTimeout(this.soon);
+    const wait = Math.max(700, 3000 - (Date.now() - (this.lastReq || 0)));
+    this.soon = setTimeout(() => this.refresh(), wait);
+  },
+  fails:0, retry:null,
   async refresh(){
     if (!this.on) return;
     const lines = this.lineSet(), line = lines ? [...lines].join(', ') : '';
@@ -1080,16 +1085,27 @@ const Veh = {
     }
     if (line && z < 12) b = L.latLngBounds(L.latLng(me||CONFIG.PRAGUE).toBounds(12000));
     b = b.pad(0.1);
-    const now = new Date(), end = new Date(Date.now() + 90000);
-    this.ctrl?.abort(); this.ctrl = new AbortController();
+    const now = new Date(), end = new Date(Date.now() + 150000);   // 2,5 min dopředu – vozidla vydrží i výpadek jednoho obnovení
+    this.ctrl?.abort(); const ctrl = this.ctrl = new AbortController();
+    const to = setTimeout(() => ctrl.abort('timeout'), 15000);
+    this.lastReq = Date.now(); clearTimeout(this.retry);
     try{
       const res = await api('/api/v6/map/trips', {zoom: Math.max(12, Math.round(z)), min:`${b.getSouth()},${b.getWest()}`, max:`${b.getNorth()},${b.getEast()}`,
         startTime: now.toISOString(), endTime: end.toISOString(), precision:5, language:'cs'}, this.ctrl.signal);
       this.segs = res.filter(s => s.trips?.length && (!lines || s.trips.some(t => lines.has(String(t.routeShortName||t.displayName||'').toUpperCase()))))
         .map(s => { const pts = decodePoly(s.polyline, 5); return {...s, pts, cum:prepPts(pts), t0:+new Date(s.departure), t1:+new Date(s.arrival)}; });
       this.draw();
+      if (this.fails >= 3) toast('Polohy vozidel zase běží ✓', 1500);
+      this.fails = 0;
       if (line && !this.segs.length) toast(`Linka ${line}: v tomto výřezu mapy teď nejede žádné vozidlo`, 2500);
-    } catch(e){ if (e.name!=='AbortError') toast('Polohy vozidel se nepodařilo načíst'); }
+    } catch(e){
+      if (e.name === 'AbortError' && ctrl.signal.reason !== 'timeout') return;   // přerušeno novějším dotazem
+      // výpadek: nechat poslední polohy v mapě a tiše to zkusit znovu, hlásit až opakované selhání
+      this.fails++;
+      const wait = e.status === 429 ? Math.max(10, e.retryAfter) * 1000 : Math.min(30000, 2500 * 2 ** (this.fails - 1));
+      this.retry = setTimeout(() => this.refresh(), wait);
+      if (this.fails === 3) toast(!navigator.onLine ? 'Jste offline – polohy vozidel se obnoví po připojení' : 'Polohy vozidel se teď nedaří obnovit, zkouším to znovu…', 3000);
+    } finally { clearTimeout(to); }
   },
   current(){                        // pro každý spoj aktivní úsek
     const now = Date.now(), byTrip = new Map();
@@ -1189,6 +1205,7 @@ const Veh = {
   }
 };
 $('#bVeh').onclick = () => Veh.toggle();
+addEventListener('online', () => { if (Veh.on){ Veh.fails = 0; Veh.refresh(); } });
 function renderLegend(){
   const order = ['metro','tram','bus','trolley','train','night','ferry','cable'];
   const metroBg = 'linear-gradient(135deg,#00A562 33%,#F8B322 33% 66%,#CF003D 66%)';
