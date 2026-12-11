@@ -22,3 +22,4 @@ V horní části skriptu v `index.html` (`CONFIG`):
 ## Licence
 MIT
 - **3D model Prahy** – tlačítko 🏙 přepne mapu do 3D nad modelem budov, terénem a základní mapou IPR Praha (ArcGIS Maps SDK for JavaScript, načte se až po zapnutí); živá vozidla, poloha, trasy spojení i jízdy se přenášejí do 3D.
+- **Střední Čechy** – celé území PID (Praha + Středočeský kraj): mimo Prahu delší časové okno odjezdů (2 h), okruh až 5 km a automatické rozšíření, vozidla už od menšího přiblížení, hledání adres podle výřezu mapy.

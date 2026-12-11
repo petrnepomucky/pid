@@ -199,6 +199,8 @@ body.focused #legend{display:none}
           <option value="500">do 500 m</option>
           <option value="900" selected>do 900 m</option>
           <option value="1500">do 1,5 km</option>
+          <option value="3000">do 3 km</option>
+          <option value="5000">do 5 km</option>
         </select>
         <select id="pace" class="inp" style="flex:1">
           <option value="70">chůze pomalu</option>
@@ -257,6 +259,7 @@ const CONFIG = {
   MAPY_API_KEY: 'jgWDYS8U7DDyA1du83JvQm7pniAosCZY0gXspB7eU2k',
   CONTACT: 'pid.yey.cz',          // kontakt na provozovatele (vyžaduje Transitous)
   PRAGUE: [50.0803, 14.4300],
+  CITY_R: 13000,              // poloměr „hustého“ města; dál jsou to Střední Čechy (řidší spoje, větší vzdálenosti)
   // push notifikace před výstupem (Supabase edge funkce pid-push)
   PUSH_URL: 'https://fvrpuddkarujfttoaavb.supabase.co/functions/v1/pid-push',
   PUSH_KEY: 'BILsCQ9ujJUe9x2Z03JmR4z4O2mBF6nPpGVMTNbelcS2hUte76m3RALVX1AcH2EyqSilaD1W26h7DGCP5EL5xQU',
@@ -288,6 +291,7 @@ async function api(path, params = {}, signal){
 }
 
 /* ---------- geometrie ---------- */
+function outsideCity(p){ if (!p) return false; const a = Array.isArray(p) ? p : [p.lat, p.lng]; return dist(a, CONFIG.PRAGUE) > CONFIG.CITY_R; }
 function dist(a, b){ // metry
   const R=6371000, toR=Math.PI/180;
   const dLat=(b[0]-a[0])*toR, dLon=(b[1]-a[1])*toR;
@@ -498,10 +502,19 @@ const Line = {
     this.ctrl?.abort(); this.ctrl = new AbortController();
     if (!this.data) $('#lineOut').innerHTML = '<div class="msg"><span class="spin"></span> Načítám odjezdy v okolí…</div>';
     try{
+      const rural = outsideCity(me);            // mimo Prahu jezdí spoje řidčeji – delší časové okno
       const res = await api('/api/v6/stoptimes', {
         center: `${me[0]},${me[1]}`, radius: $('#radius').value, exactRadius: true,
-        n: line ? 250 : 120, window: line ? 3600 : 1800, language: 'cs', withAlerts: false
+        n: line ? 250 : 120, window: line ? (rural ? 3*3600 : 3600) : (rural ? 7200 : 1800), language: 'cs', withAlerts: false
       }, this.ctrl.signal);
+      // nic v okolí (typicky na vesnici) → jednou automaticky zvětšit okruh
+      const usable = (res.stopTimes||[]).filter(s => s.pickupDropoffType !== 'NOT_ALLOWED' && (!line || String(s.routeShortName||s.displayName||'').toUpperCase() === line));
+      const sel = $('#radius');
+      if (!usable.length && sel.selectedIndex < sel.options.length - 1 && !this.expanding){
+        sel.selectedIndex++; this.expanding = true;
+        toast(`V okolí nic nejede – hledám v okruhu ${sel.options[sel.selectedIndex].text.replace('do ','')}`, 2500);
+        try { return await this.search(); } finally { this.expanding = false; }
+      }
       this.data = {line, at: me.slice(), list: res.stopTimes || []};
       this.render(true);
       if (Veh.on) Veh.refresh();
@@ -1081,12 +1094,12 @@ const Veh = {
     if (!this.on) return;
     const lines = this.lineSet(), line = lines ? [...lines].join(', ') : '';
     let b = map.getBounds(), z = map.getZoom();
-    if (!lines && z < 14){
+    if (!lines && z < (outsideCity(b.getCenter()) ? 12 : 14)){   // mimo Prahu je vozidel méně – stačí menší přiblížení
       this.segs = []; this.draw();
       if (!this.hinted){ this.hinted = true; toast('Pro zobrazení všech vozidel mapu přibližte (nebo zadejte linku)', 3000); }
       return;
     }
-    if (line && z < 12) b = L.latLngBounds(L.latLng(me||CONFIG.PRAGUE).toBounds(12000));
+    if (line && z < 12) b = L.latLngBounds(L.latLng(me||CONFIG.PRAGUE).toBounds(outsideCity(me||CONFIG.PRAGUE) ? 40000 : 12000));
     b = b.pad(0.1);
     const now = new Date(), end = new Date(Date.now() + 150000);   // 2,5 min dopředu – vozidla vydrží i výpadek jednoho obnovení
     this.ctrl?.abort(); const ctrl = this.ctrl = new AbortController();
@@ -1511,11 +1524,12 @@ $('#pickCancel').onclick = () => { Pick.cancel(); if (isMobile()) setPanel(''); 
 map.on('click', e => { if (Pick.which) Pick.choose(e.latlng); });
 /* 3D model Prahy (IPR) – modul se načte až při prvním zapnutí */
 function load3D(){ return window.Map3D ? Promise.resolve() : new Promise((ok, fail) => { const s = document.createElement('script'); s.src = 'map3d.js?v=2'; s.onload = ok; s.onerror = fail; document.head.appendChild(s); }); }
-$('#b3d').onclick = () => load3D().then(() => Map3D.toggle()).catch(() => toast('3D pohled se nepodařilo načíst.'));
+$('#b3d').onclick = () => { if (!window.Map3D?.on && dist([map.getCenter().lat, map.getCenter().lng], CONFIG.PRAGUE) > 22000) toast('3D model a fotorealistický model jsou jen pro území Prahy', 3500);
+  load3D().then(() => Map3D.toggle()).catch(() => toast('3D pohled se nepodařilo načíst.')); };
 if (store.get('3d', false)) setTimeout(() => $('#b3d').click(), 1200);
 
 async function geocode(q, signal){
-  const bias = me || CONFIG.PRAGUE;
+  const c = map.getCenter(), bias = me || [c.lat, c.lng];
   if (CONFIG.MAPY_API_KEY){
     const u = new URL('https://api.mapy.cz/v1/suggest');
     u.search = new URLSearchParams({query:q, lang:'cs', limit:7, apikey:CONFIG.MAPY_API_KEY, preferNear:`${bias[1]},${bias[0]}`, preferNearPrecision:20000});
