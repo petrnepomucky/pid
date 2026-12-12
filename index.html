@@ -51,6 +51,8 @@ header h1 b{color:var(--acc)}
 .tabs{display:flex;gap:6px;padding:10px 14px 8px}
 .tabs button{flex:1;padding:9px;border:0;border-radius:10px;background:var(--card);color:var(--mut);font-weight:600;cursor:pointer}
 .tabs button.on{background:var(--acc);color:#111}
+a.ticket{background:#1f6f43;color:#fff;text-align:center}
+div>a.ticket.btn:only-child{display:block;width:100%;box-sizing:border-box}
 #rideEnd{display:none;flex:0 0 auto;background:#3a1d1d;color:#fca5a5}
 body.riding .tabs button[data-t=line],body.riding .tabs button[data-t=route]{display:none}
 body.riding #rideEnd{display:block}
@@ -287,6 +289,9 @@ const store = {
   get(k, d){ try{ const v = localStorage.getItem('pidmapa.'+k); return v == null ? d : JSON.parse(v);}catch(e){ return d; } },
   set(k, v){ try{ localStorage.setItem('pidmapa.'+k, JSON.stringify(v)); }catch(e){} }
 };
+// Jízdenka: oficiální aplikace PID Lítačka (bez přirážky). Odkaz app.pidlitacka.cz otevře App Store / Google Play, případně nainstalovanou aplikaci.
+const LITACKA = 'https://app.pidlitacka.cz';
+const ticketBtn = (cls = 'btn sec sm', txt = '🎫 Jízdenka') => `<a class="${cls} ticket" href="${LITACKA}" target="_blank" rel="noopener" style="text-decoration:none" title="Koupit jízdenku v oficiální aplikaci PID Lítačka">${txt}</a>`;
 function toast(t, ms=2500){ const e=$('#toast'); e.textContent=t; e.style.display='block'; clearTimeout(toast._t); toast._t=setTimeout(()=>e.style.display='none', ms); }
 $('#contact').innerHTML = esc(CONFIG.CONTACT);
 
@@ -898,7 +903,7 @@ const Nav = {
     const R = o.ride, tOf = p => p.departure || p.arrival, tArr = p => p.arrival || p.departure;
     const destName = Route.to?.name || 'cíl';
     const nm = p => p.name === 'END' ? destName : p.name === 'START' ? 'start' : p.name;
-    let h = '';
+    let h = R?.watch ? '' : `<div style="margin:2px 0 8px">${ticketBtn('btn sm', '🎫 Koupit jízdenku – PID Lítačka')}</div>`;
     // aktuální spoj – zastávky, výběr výstupu
     if (R?.stops){
       h += `<div class="card"><div class="row" style="gap:6px">${badge(o.lineObj)}<b>→ ${esc(R.head || o.headsign || '')}</b><span class="sm mut" style="margin-left:auto">${R.watch ? 'sdílená jízda' : 'právě jedete'}</span></div>
@@ -1024,6 +1029,7 @@ const Nav = {
       <div class="acts">
         <a class="btn sm" href="${mapy}" target="_blank" rel="noopener" style="text-decoration:none">Mapy.cz</a>
         <a class="btn sec sm" href="${goog}" target="_blank" rel="noopener" style="text-decoration:none">Google</a>
+        ${ticketBtn()}
         <button class="btn sec sm" id="navFollow">${this.follow ? '🔒 sleduji' : '🔓 sledovat'}</button>
         <button class="btn sec sm" id="navEnd" style="margin-left:auto">✕ Ukončit</button>
       </div>`;
@@ -1411,6 +1417,7 @@ const Route = {
       }
     }
     if (this.firstTransit(it)) h += `<button class="btn" id="navFirst" style="width:100%;margin-top:6px">🚶 Navigovat na první zastávku</button>`;
+    if (this.firstTransit(it)) h += `<div style="margin-top:6px">${ticketBtn('btn', '🎫 Koupit jízdenku – PID Lítačka')}</div>`;
     h += `<button class="btn sec" id="shareIt" style="width:100%;margin-top:6px">📤 Sdílet cestu</button>`;
     return h + '</div>';
   },
