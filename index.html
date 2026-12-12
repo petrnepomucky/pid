@@ -525,7 +525,8 @@ const Line = {
       // nic v okolí (typicky na vesnici) → jednou automaticky zvětšit okruh
       const usable = (res.stopTimes||[]).filter(s => s.pickupDropoffType !== 'NOT_ALLOWED' && (!line || String(s.routeShortName||s.displayName||'').toUpperCase() === line));
       const sel = $('#radius');
-      if (!usable.length && sel.selectedIndex < sel.options.length - 1 && !this.expanding){
+      // pro zadanou linku zvětšovat postupně až do největšího okruhu, bez linky jen o jeden krok
+      if (!usable.length && sel.selectedIndex < sel.options.length - 1 && (line || !this.expanding)){
         sel.selectedIndex++; this.expanding = true;
         toast(`V okolí nic nejede – hledám v okruhu ${sel.options[sel.selectedIndex].text.replace('do ','')}`, 2500);
         try { return await this.search(); } finally { this.expanding = false; }
@@ -556,6 +557,12 @@ const Line = {
     } else $('#dirChips').innerHTML = '';
     if (this.dir) list = list.filter(s => s.headsign === this.dir);
 
+    if (!list.length && line && !this.dir){
+      // linka v okruhu nestaví → ukázat aspoň její trasu a nejbližší zastávku (při obnovení stejné místo nenačítat znovu)
+      if (this.far?.line === line && dist(this.far.at, me) < 300) return;
+      this.farRoute(line); return;
+    }
+    this.far = null;
     if (!list.length){
       $('#lineOut').innerHTML = `<div class="msg">${line ? `Linka <b>${esc(line)}</b> v okruhu ${$('#radius').value} m v nejbližší hodině nejede.<br><span class="sm">Zkuste větší okruh, nebo zkontrolujte číslo linky.</span>` : 'V okolí jsem nenašel žádné odjezdy.'}</div>`;
       gResults.clearLayers(); return;
@@ -627,6 +634,61 @@ const Line = {
     }
     if (fit && !Nav.active) map.fitBounds(L.latLngBounds(bounds).pad(0.15), {maxZoom:17, paddingTopLeft: isMobile()?[0,0]:[430,0], paddingBottomRight: isMobile()?[0, innerHeight*0.5]:[0,0]});
     Labels.soon();
+  },
+  // trasa linky, která v okruhu nestaví: najde jedoucí spoj linky v širokém okolí, nakreslí jeho trasu a nejbližší zastávku
+  async farRoute(line){
+    const out = $('#lineOut'), at = me.slice();
+    this.far = {line, at};
+    const R = $('#radius').value >= 1000 ? `${($('#radius').value/1000).toLocaleString('cs')} km` : `${$('#radius').value} m`;
+    out.innerHTML = `<div class="msg"><span class="spin"></span> Linka <b>${esc(line)}</b> v okruhu ${R} nestaví – hledám její trasu…</div>`;
+    gResults.clearLayers();
+    const ctrl = this.ctrl;
+    try{
+      const now = new Date(), end = new Date(Date.now() + 3600e3);
+      const b = L.latLng(at).toBounds(outsideCity(at) ? 80000 : 30000);
+      const res = await api('/api/v6/map/trips', {zoom:12, min:`${b.getSouth()},${b.getWest()}`, max:`${b.getNorth()},${b.getEast()}`,
+        startTime: now.toISOString(), endTime: end.toISOString(), precision:5, language:'cs'}, ctrl.signal);
+      const isLine = t => String(t.routeShortName||t.displayName||'').toUpperCase() === line;
+      const segs = (res || []).filter(s => s.trips?.some(isLine));
+      if (!segs.length){
+        out.innerHTML = `<div class="msg">Linka <b>${esc(line)}</b> teď v širokém okolí nejede.<br><span class="sm">Zkontrolujte číslo linky, nebo jestli v tuto dobu jezdí.</span></div>`;
+        return;
+      }
+      // spoj, jehož úsek vede nejblíž k poloze
+      let seg = segs[0], bd = Infinity;
+      for (const s of segs) for (const p of decodePoly(s.polyline, 5)){ const d = dist(at, p); if (d < bd){ bd = d; seg = s; } }
+      const tripId = seg.trips.find(isLine).tripId;
+      const it = await api('/api/v6/trip', {tripId, language:'cs'}, ctrl.signal);
+      if (this.far?.line !== line) return;
+      const legs = it.legs.filter(l => l.tripId || l.mode !== 'WALK');
+      const leg = legs[0] || it.legs[0];
+      const head = leg.headsign || leg.tripTo?.name || legs[legs.length-1].to.name;
+      const pts = legs.flatMap(l => l.legGeometry?.points ? decodePoly(l.legGeometry.points, l.legGeometry.precision||6) : []);
+      const stops = []; legs.forEach((l, i) => { if (i===0) stops.push(l.from); stops.push(...(l.intermediateStops||[]), l.to); });
+      const col = lineColor(leg);
+      if (pts.length > 1){
+        L.polyline(pts, {color:'#fff', weight:9, opacity:.9}).addTo(gResults);
+        L.polyline(pts, {color:col, weight:6}).addTo(gResults);
+      }
+      let near = null, nd = Infinity;
+      for (const p of stops){ const d = dist(at, [p.lat, p.lon]); if (d < nd){ nd = d; near = p; } }
+      for (const p of stops) if (p !== near) stopMark(p, gResults, {col});
+      if (near) stopMark(near, gResults, {col, label:true, r:7, w:3});
+      const km = nd >= 1000 ? `${(nd/1000).toLocaleString('cs', {maximumFractionDigits:1})} km` : `${Math.round(nd)} m`;
+      out.innerHTML = `<div class="card best"><div class="sm mut">Linka v okruhu ${R} nestaví – ukazuji její trasu</div>
+        <div class="dep" style="border:0">${badge(leg)}<div class="hs"><b>→ ${esc(head)}</b>${near ? `<br><span class="sm mut">Nejbližší zastávka: <b>${esc(near.name)}</b> · ${km} · ~${Math.ceil(this.walkMin(nd))} min pěšky</span>` : ''}</div></div>
+        ${near ? `<button class="btn" style="width:100%;margin-top:6px" id="farConn">🧭 Spojení na zastávku ${esc(near.name)}</button>` : ''}
+        <button class="btn sec" style="width:100%;margin-top:6px" id="farFit">Celá trasa linky</button></div>`;
+      const fitTo = ll => map.fitBounds(L.latLngBounds(ll).pad(0.1), {maxZoom:16, paddingTopLeft: isMobile()?[0,0]:[430,0], paddingBottomRight: isMobile()?[0, innerHeight*0.5]:[0,0]});
+      $('#farConn')?.addEventListener('click', () => { Route.setPlace('to', {name:near.name, lat:near.lat, lon:near.lon}); showTab('route'); Route.search(); });
+      $('#farFit')?.addEventListener('click', () => pts.length && fitTo(pts));
+      if (!Nav.active) fitTo(near ? [at, [near.lat, near.lon]] : pts);
+      Labels.soon();
+    } catch(e){
+      if (e.name === 'AbortError') return;
+      this.far = null;
+      out.innerHTML = `<div class="msg">Trasu linky <b>${esc(line)}</b> se nepodařilo načíst (${esc(e.message)}).<br><button class="btn sec sm" onclick="Line.search()">Zkusit znovu</button></div>`;
+    }
   }
 };
 $('#lineGo').onclick = () => { $('#lineIn').blur(); Line.search(); };
