@@ -51,6 +51,10 @@ header h1 b{color:var(--acc)}
 .tabs{display:flex;gap:6px;padding:10px 14px 8px}
 .tabs button{flex:1;padding:9px;border:0;border-radius:10px;background:var(--card);color:var(--mut);font-weight:600;cursor:pointer}
 .tabs button.on{background:var(--acc);color:#111}
+#rideEnd{display:none;flex:0 0 auto;background:#3a1d1d;color:#fca5a5}
+body.riding .tabs button[data-t=line],body.riding .tabs button[data-t=route]{display:none}
+body.riding #rideEnd{display:block}
+body.riding #tabRide{cursor:default}
 .body{flex:1;overflow:auto;padding:0 14px 14px;-webkit-overflow-scrolling:touch}
 .tab{display:none}.tab.on{display:block}
 .row{display:flex;gap:8px;align-items:center}
@@ -193,6 +197,7 @@ body.focused #legend{display:none}
     <button data-t="line" class="on">🚏 Linka a okolí</button>
     <button data-t="route">🧭 Spojení</button>
     <button data-t="ride" id="tabRide" style="display:none">🚋 Jízda</button>
+    <button id="rideEnd" title="Ukončit jízdu a vrátit celé menu">✕ Ukončit jízdu</button>
   </div>
   <div class="body">
     <!-- LINE -->
@@ -466,7 +471,8 @@ function showTab(t){
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.t===t));
   document.querySelectorAll('.tab').forEach(d => d.classList.toggle('on', d.id==='t-'+t));
 }
-document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.t));
+document.querySelectorAll('.tabs button[data-t]').forEach(b => b.onclick = () => showTab(b.dataset.t));
+$('#rideEnd').onclick = () => Nav.stop();
 const panel = $('#panel');
 function setPanel(s){ panel.classList.remove('min','max','hide'); document.body.classList.remove('pmin','pmax','phide'); if (s){ panel.classList.add(s); document.body.classList.add('p'+s); }
   if (s === 'max' && isMobile() && typeof Nav !== 'undefined' && Nav.active) $('#nav').classList.add('mini'); }
@@ -954,6 +960,7 @@ const Nav = {
   },
   showRideTab(on){
     const b = $('#tabRide'); if (!b) return;
+    document.body.classList.toggle('riding', !!on);   // během jízdy jen „Jízda“ + Ukončit
     if (on && b.style.display === 'none'){ b.style.display = ''; this._prevTab = document.querySelector('.tabs button.on')?.dataset.t || 'line'; showTab('ride'); if (isMobile() && panel.classList.contains('hide')) setPanel('min'); }
     if (!on && b.style.display !== 'none'){ b.style.display = 'none'; this._guide = ''; $('#rideOut').innerHTML = ''; if (document.querySelector('#t-ride.on')) showTab(this._prevTab || 'line'); }
   },
