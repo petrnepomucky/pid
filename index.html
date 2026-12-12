@@ -645,13 +645,25 @@ const Line = {
     const ctrl = this.ctrl;
     try{
       const now = new Date(), end = new Date(Date.now() + 3600e3);
-      const b = L.latLng(at).toBounds(outsideCity(at) ? 80000 : 30000);
-      const res = await api('/api/v6/map/trips', {zoom:12, min:`${b.getSouth()},${b.getWest()}`, max:`${b.getNorth()},${b.getEast()}`,
-        startTime: now.toISOString(), endTime: end.toISOString(), precision:5, language:'cs'}, ctrl.signal);
       const isLine = t => String(t.routeShortName||t.displayName||'').toUpperCase() === line;
-      const segs = (res || []).filter(s => s.trips?.some(isLine));
+      // server bere jen menší výřezy (~12 km, jako u živých vozidel) – nejdřív okolí, pak 8 sousedních dílů
+      const TILE = 12000, dLat = TILE / 111320, dLon = TILE / (111320 * Math.cos(at[0] * Math.PI / 180));
+      const tile = async (i, j) => {
+        const b = L.latLng(at[0] + i * dLat, at[1] + j * dLon).toBounds(TILE);
+        const res = await api('/api/v6/map/trips', {zoom:12, min:`${b.getSouth()},${b.getWest()}`, max:`${b.getNorth()},${b.getEast()}`,
+          startTime: now.toISOString(), endTime: end.toISOString(), precision:5, language:'cs'}, ctrl.signal);
+        return (res || []).filter(s => s.trips?.some(isLine));
+      };
+      let segs = await tile(0, 0);
       if (!segs.length){
-        out.innerHTML = `<div class="msg">Linka <b>${esc(line)}</b> teď v širokém okolí nejede.<br><span class="sm">Zkontrolujte číslo linky, nebo jestli v tuto dobu jezdí.</span></div>`;
+        const ring = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+        const rs = await Promise.allSettled(ring.map(([i, j]) => tile(i, j)));
+        if (ctrl.signal.aborted) return;
+        segs = rs.flatMap(r => r.status === 'fulfilled' ? r.value : []);
+        if (!segs.length && rs.every(r => r.status === 'rejected')) throw rs[0].reason;
+      }
+      if (!segs.length){
+        out.innerHTML = `<div class="msg">Linka <b>${esc(line)}</b> teď v okolí ~18 km nejede.<br><span class="sm">Zkontrolujte číslo linky, nebo jestli v tuto dobu jezdí.</span></div>`;
         return;
       }
       // spoj, jehož úsek vede nejblíž k poloze
