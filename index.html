@@ -162,12 +162,9 @@ body.focused #legend{display:none}
 .vw.sel .veh{outline:3px solid #f5c400;transform:scale(1.15)}
 
 .me-dot{width:18px;height:18px;border-radius:50%;background:var(--blue);border:3px solid #fff;box-shadow:0 0 0 2px rgba(59,130,246,.4),0 1px 6px rgba(0,0,0,.4)}
-.slbl{background:#fffffff2;border:1px solid #0002;border-radius:6px;padding:1px 6px;font-size:11.5px;font-weight:600;color:#111;box-shadow:0 1px 3px #0003;white-space:nowrap;pointer-events:none}
+.slbl{background:#ffffffe8;border:0;border-left:3px solid var(--lc,#555);border-radius:4px;padding:0 5px;font-size:10.5px;line-height:16px;font-weight:600;color:#222;box-shadow:0 1px 2px #0002;white-space:nowrap;pointer-events:none}
 .slbl::before{display:none}
-.slbl .slt{font-weight:400;color:#666;margin-left:3px}
-.slbl.major{font-size:13px;font-weight:700;border:2px solid var(--lc,#111);z-index:2}
-.slbl.past{color:#8a9099;background:#ffffffc0}
-.slbl.bg{font-weight:500;color:#444;font-size:11px;background:#ffffffd9}
+.slbl .slt{font-weight:400;color:#777;margin-left:3px}
 .slbl.dc{visibility:hidden}
 .stop-ico{width:12px;height:12px;height:12px;border-radius:50%;background:#fff;border:3px solid #d32f2f}
 .leaflet-popup-content{margin:10px 12px;font-size:13px;min-width:200px}
@@ -624,8 +621,7 @@ const Line = {
     for (const g of gs.slice(0, 12)) for (const s of g.items){
       if (seen.has(s.place.stopId)) continue; seen.add(s.place.stopId);
       const ll = [s.place.lat, s.place.lon]; bounds.push(ll);
-      L.circleMarker(ll, {radius:8, color:'#fff', weight:3, fillColor: lineColor(s), fillOpacity:1})
-        .bindTooltip(`${esc(s.place.name)}${s.place.track?` <span class="slt">${esc(s.place.track)}</span>`:''}`, {permanent:true, direction:'right', offset:[9,0], opacity:1, className:'slbl major'})
+      L.circleMarker(ll, {radius:6, color:'#fff', weight:2, fillColor: lineColor(s), fillOpacity:1})
         .on('click', e => { L.DomEvent.stop(e); Stops.popup(s.place); })
         .addTo(gResults);
     }
@@ -655,7 +651,9 @@ const Nav = {
     this.applyFocus();
     gRoute.clearLayers();
     const target = [o.stop.lat, o.stop.lon];
-    L.marker(target, {icon:L.divIcon({className:'', html:'<div class="stop-ico"></div>', iconSize:[18,18], iconAnchor:[9,9]})}).addTo(gRoute);
+    L.marker(target, {icon:L.divIcon({className:'', html:'<div class="stop-ico"></div>', iconSize:[18,18], iconAnchor:[9,9]})}).addTo(gRoute)
+      .bindTooltip(esc(o.stop.name) + (o.stop.track ? ` <span class="slt">${esc(o.stop.track)}</span>` : ''), {permanent:true, direction:'right', offset:[8,0], opacity:1, className:'slbl'});
+    Labels.soon();
     this.line = L.polyline(o.walkPts || [here, target], {color:'#3b82f6', weight:5, dashArray:'2 9', opacity:.9}).addTo(gRoute);
     map.fitBounds(L.latLngBounds([here, target, ...(o.walkPts||[])]).pad(0.3), {maxZoom:18, paddingBottomRight: isMobile()?[0, innerHeight*0.15]:[0,0], paddingTopLeft: isMobile()?[0,160]:[430,160]});
     if (isMobile()) setPanel('min');
@@ -723,7 +721,7 @@ const Nav = {
         pts.forEach((p, i) => { const d = dist(p, [o.stop.lat, o.stop.lon]); if (d < best){ best = d; k = i; } });
         const rest = pts.slice(k), col = lineColor(o.lineObj);
         if (rest.length > 1){ L.polyline(rest, {color:'#fff', weight:9, opacity:.9}).addTo(gRoute); L.polyline(rest, {color:col, weight:6}).addTo(gRoute); }
-        o.ride.marks = o.ride.stops.map((p, i) => stopMark(p, gRoute, {col, time:tOf(p), major: i === 0 || i === o.ride.alight || i === o.ride.stops.length - 1,
+        o.ride.marks = o.ride.stops.map((p, i) => stopMark(p, gRoute, {col, time:tOf(p), label: i === 0 || i === o.ride.alight,
           onTap: (p, m) => this.stopTap(o, i, p)}));
         const tr = !o.ride.watch && this.transfer(o);
         if (tr){
@@ -746,7 +744,7 @@ const Nav = {
   },
   markAlight(){                        // zvýraznit popisek zastávky výstupu
     const R = this.active?.ride; if (!R?.marks) return;
-    R.marks.forEach((m, i) => m.getTooltip()?.getElement()?.classList.toggle('major', i === 0 || i === R.alight || i === R.marks.length - 1));
+    R.marks.forEach((m, i) => setLabel(m, i === 0 || i === R.alight));
     Labels.soon();
   },
   async shareRide(){
@@ -1046,13 +1044,14 @@ map.on('dragstart', () => { if (Nav.active && Nav.follow){ Nav.follow = false; N
 
 /* =============== POPISKY ZASTÁVEK =============== */
 // Zastávka s trvalým názvem v mapě. Klepnutím otevře odjezdy (nebo aspoň název).
+// malé tečky zastávek, ale s větší plochou pro klepnutí prstem
+const stopRenderer = L.canvas({padding:0.5, tolerance:12});
 function stopMark(p, layer, o = {}){
   const nm = esc(p.name) + (p.track ? ` <span class="slt">${esc(p.track)}</span>` : '');
   const col = o.past ? '#8a9099' : (o.col || '#d32f2f');
-  const m = L.circleMarker([p.lat, p.lon], {radius:o.r || 5, color:col, weight:o.w || 3, fillColor:'#fff', fillOpacity:1}).addTo(layer);
-  m.bindTooltip(`${nm}${o.time ? ` <span class="slt">${fmtT(o.time)}</span>` : ''}`,
-    {permanent:true, direction:'right', offset:[7,0], opacity:1, className:'slbl' + (o.major ? ' major' : '') + (o.past ? ' past' : '') + (o.bg ? ' bg' : '')});
-  const el = m.getTooltip().getElement?.(); if (el && o.col) el.style.setProperty('--lc', o.col);
+  const m = L.circleMarker([p.lat, p.lon], {renderer:stopRenderer, radius:o.r || (o.label ? 5 : 3.5), color:col, weight:o.w || 2, fillColor:'#fff', fillOpacity:1}).addTo(layer);
+  m._lbl = {html:`${nm}${o.time ? ` <span class="slt">${fmtT(o.time)}</span>` : ''}`, col};
+  setLabel(m, !!o.label);
   m.on('click', e => {
     L.DomEvent.stop(e);
     if (o.onTap) return o.onTap(p, m);
@@ -1062,6 +1061,15 @@ function stopMark(p, layer, o = {}){
   Labels.soon();
   return m;
 }
+function setLabel(m, on){          // trvalý název zastávky zapnout / vypnout
+  if (!m?._lbl) return;
+  const has = m.getTooltip()?.options.permanent;
+  if (on && !has){
+    m.unbindTooltip().bindTooltip(m._lbl.html, {permanent:true, direction:'right', offset:[6,0], opacity:1, className:'slbl'});
+    m.getTooltip().getElement?.()?.style.setProperty('--lc', m._lbl.col);
+    m.setStyle({radius:5}); Labels.soon();
+  } else if (!on && has){ m.unbindTooltip(); m.setStyle({radius:3.5}); }
+}
 // Skrývá popisky, které by se v mapě překrývaly (důležité – nástup/výstup/přestup – mají přednost).
 const Labels = {
   t:null,
@@ -1069,8 +1077,6 @@ const Labels = {
   run(){
     const els = [...document.querySelectorAll('#map .slbl')];
     els.forEach(e => e.classList.remove('dc'));
-    const rank = e => e.classList.contains('major') ? 0 : e.classList.contains('bg') ? 2 : e.classList.contains('past') ? 1.5 : 1;
-    els.sort((a, b) => rank(a) - rank(b));
     const taken = [];
     for (const e of els){
       const r = e.getBoundingClientRect(); if (!r.width) continue;
@@ -1087,16 +1093,14 @@ const Stops = {
   async load(){
     if (map.getZoom() < 16){ gStops.clearLayers(); this.key=''; return; }
     const b = map.getBounds().pad(0.2);
-    const key = (map.getZoom() >= 17 ? 'L' : '') + [b.getSouth(),b.getWest(),b.getNorth(),b.getEast()].map(v=>v.toFixed(3)).join(',');
+    const key = [b.getSouth(),b.getWest(),b.getNorth(),b.getEast()].map(v=>v.toFixed(3)).join(',');
     if (key === this.key) return; this.key = key;
     this.ctrl?.abort(); this.ctrl = new AbortController();
     try{
       const res = await api('/api/v6/map/stops', {min:`${b.getSouth()},${b.getWest()}`, max:`${b.getNorth()},${b.getEast()}`, language:'cs'}, this.ctrl.signal);
       gStops.clearLayers();
       for (const p of res.slice(0, 400)){
-        if (map.getZoom() >= 17) stopMark(p, gStops, {w:2, bg:true});
-        else L.circleMarker([p.lat, p.lon], {radius:6, color:'#d32f2f', weight:2, fillColor:'#fff', fillOpacity:1})
-          .bindTooltip(esc(p.name) + (p.track ? ` (${esc(p.track)})` : ''), {direction:'top'})
+        L.circleMarker([p.lat, p.lon], {renderer:stopRenderer, radius:4, color:'#d32f2f', weight:2, fillColor:'#fff', fillOpacity:1})
           .on('click', e => { L.DomEvent.stop(e); this.popup(p); }).addTo(gStops);
       }
       Labels.soon();
@@ -1271,7 +1275,7 @@ const Veh = {
       const tOf = p => p.departure || p.arrival;
       for (const p of stops){
         const past = tOf(p) && new Date(tOf(p)) < now - 30000;
-        stopMark(p, gTrip, {col, past, time:tOf(p), major: p === stops[0] || p === stops[stops.length-1]});
+        stopMark(p, gTrip, {col, past, time:tOf(p)});
       }
       const next = stops.filter(p => tOf(p) && new Date(tOf(p)) >= now - 30000);
       const sch = p => p.scheduledDeparture || p.scheduledArrival;
@@ -1485,9 +1489,9 @@ const Route = {
       L.polyline(pts, walk ? {color:'#3b82f6', weight:5, dashArray:'1 8'} : {color:'#fff', weight:9, opacity:.9}).addTo(gRoute);
       if (!walk){
         L.polyline(pts, {color:lineColor(l), weight:6}).addTo(gRoute);
-        stopMark(l.from, gRoute, {col:lineColor(l), r:6, major:true, time:l.startTime});
-        for (const p of (l.intermediateStops||[])) stopMark(p, gRoute, {col:lineColor(l), r:4, w:2, time:p.arrival || p.departure});
-        stopMark(l.to, gRoute, {col:lineColor(l), r:6, major:true, time:l.endTime});
+        stopMark(l.from, gRoute, {col:lineColor(l), label:true, time:l.startTime});
+        for (const p of (l.intermediateStops||[])) stopMark(p, gRoute, {col:lineColor(l), time:p.arrival || p.departure});
+        stopMark(l.to, gRoute, {col:lineColor(l), label:true, time:l.endTime});
       }
     }
     const f = it.legs[0].from, t = it.legs[it.legs.length-1].to;
