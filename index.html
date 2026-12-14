@@ -13,6 +13,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="PID mapa">
 <title>PID mapa – stihnu to?</title>
+<script>if(navigator.standalone)document.documentElement.classList.add('ios-sa')</script>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <style>
@@ -48,6 +49,10 @@ header{padding:10px 14px 0;display:flex;align-items:center;gap:10px}
 header h1{font-size:17px;margin:0;font-weight:700;letter-spacing:.2px}
 header h1 b{color:var(--acc)}
 #gpsState{margin-left:auto;font-size:12px;color:var(--mut);white-space:nowrap}
+#instLink{font-size:12px;font-weight:600;color:#111;background:var(--acc);padding:3px 8px;border-radius:8px;text-decoration:none;white-space:nowrap}
+@media (display-mode: standalone){#instLink{display:none}}
+html.ios-sa #instLink{display:none}
+@media (max-width:420px){#instLink span{display:none}#instLink{padding:3px 6px}}
 .tabs{display:flex;gap:6px;padding:10px 14px 8px}
 .tabs button{flex:1;padding:9px;border:0;border-radius:10px;background:var(--card);color:var(--mut);font-weight:600;cursor:pointer}
 .tabs button.on{background:var(--acc);color:#111}
@@ -191,7 +196,7 @@ body.focused #legend{display:none}
 
 <div id="panel">
   <div id="handle"><i></i></div>
-  <header><h1><b>PID</b> mapa · stihnu to?</h1><span id="gpsState">hledám polohu…</span></header>
+  <header><h1><b>PID</b> mapa · stihnu to?</h1><span id="gpsState">hledám polohu…</span><a id="instLink" href="instalace.html" title="Nainstalovat na plochu">📲<span> Instalovat</span></a></header>
   <div class="tabs">
     <button data-t="line" class="on">🚏 Linka a okolí</button>
     <button data-t="route">🧭 Spojení</button>
